@@ -25,6 +25,18 @@ const introMessage: Message = {
     "Upload a PDF policy document and ask questions against it. Relevant passages are retrieved from ChromaDB to ground each answer.",
 };
 
+const isStaleRagErrorMessage = (msg: Message): boolean => {
+  if (msg.role !== "assistant") return false;
+  const lower = (msg.content || "").trim().toLowerCase();
+  if (msg.id.endsWith("-pending") || msg.id.endsWith("-error")) return true;
+  return (
+    lower.startsWith("error:") ||
+    lower.includes("api error:") ||
+    lower.includes("searching the indexed document") ||
+    lower.includes("failed to connect to backend")
+  );
+};
+
 const RagChatPage = () => {
   const { toast } = useToast();
   const [messages, setMessages] = useState<Message[]>([introMessage]);
@@ -39,8 +51,11 @@ const RagChatPage = () => {
     if (savedMessages) {
       try {
         const parsed = JSON.parse(savedMessages);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setMessages(parsed);
+        const cleaned = Array.isArray(parsed)
+          ? parsed.filter((m: Message) => !isStaleRagErrorMessage(m))
+          : [];
+        if (cleaned.length > 0) {
+          setMessages(cleaned);
         }
       } catch {
         setMessages([introMessage]);
@@ -53,7 +68,8 @@ const RagChatPage = () => {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem(storageKeys.messages, JSON.stringify(messages));
+    const cleanToSave = messages.filter((m) => !isStaleRagErrorMessage(m));
+    localStorage.setItem(storageKeys.messages, JSON.stringify(cleanToSave));
   }, [messages]);
 
   useEffect(() => {

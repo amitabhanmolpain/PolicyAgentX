@@ -85,6 +85,27 @@ const tooltipStyle = {
   fontSize: 12,
 };
 
+const isStaleErrorMessage = (msg: Message): boolean => {
+  if (msg.role !== "assistant") return false;
+  const text = (msg.content || "").trim();
+  const lower = text.toLowerCase();
+  if (msg.id.startsWith("thinking-")) return true;
+  return (
+    lower.startsWith("error:") ||
+    lower.startsWith("❌ error:") ||
+    lower.includes("api error:") ||
+    lower.includes("backend connection failed") ||
+    lower.includes("failed to connect to backend") ||
+    lower.includes("failed to simulate policy") ||
+    lower.includes("server error:") ||
+    lower.includes("backend returned invalid") ||
+    lower.includes("backend returned an invalid") ||
+    lower.includes("invalid json response") ||
+    lower.includes("analyzing policy across simulation agents") ||
+    lower.includes("analyzing policy with ai agents")
+  );
+};
+
 export const SimulatePolicyPage = () => {
   const [policyType, setPolicyType] = useState(policyTypes[0]);
   const [value, setValue] = useState(50);
@@ -185,7 +206,11 @@ export const SimulatePolicyPage = () => {
 
     if (savedMessages) {
       try {
-        setMessages(JSON.parse(savedMessages));
+        const parsed = JSON.parse(savedMessages);
+        const cleaned = Array.isArray(parsed)
+          ? parsed.filter((m: Message) => !isStaleErrorMessage(m))
+          : [];
+        setMessages(cleaned.length > 0 ? cleaned : [defaultMsg]);
       } catch {
         setMessages([defaultMsg]);
       }
@@ -219,7 +244,8 @@ export const SimulatePolicyPage = () => {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("policySimulationChat", JSON.stringify(messages));
+    const cleanToSave = messages.filter((m) => !isStaleErrorMessage(m));
+    localStorage.setItem("policySimulationChat", JSON.stringify(cleanToSave));
   }, [messages]);
 
   useEffect(() => {
