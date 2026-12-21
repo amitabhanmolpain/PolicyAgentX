@@ -151,8 +151,8 @@ class RAGEnhancedOrchestratorAgent:
             f"TAVILY_CONFLICT_CONTEXT:\n{web_context_conflict}",
         ])
 
-        prompt = self._build_deep_policy_prompt(policy_text, rag_context)
-        raw = response_text(generate(prompt, temperature=0.4, max_tokens=4096))
+        prompt = self._build_deep_policy_prompt(policy_text, rag_context[:3000])
+        raw = response_text(generate(prompt, temperature=0.4, max_tokens=1500))
         parsed = self._parse_json_block(raw)
 
         if not parsed:
