@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <rect width="100" height="100" fill="#333" />
-  <text x="50" y="55" font-family="Arial" font-size="40" fill="white" text-anchor="middle" dominant-baseline="middle">PX</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#14171E" stroke="#282D37" stroke-width="2" />
+  <rect x="14" y="33" width="10" height="19" rx="2.5" fill="#EDF0F4" opacity="0.45" />
+  <rect x="27" y="22" width="10" height="30" rx="2.5" fill="#EDF0F4" />
+  <rect x="40" y="13" width="10" height="39" rx="2.5" fill="#468BE0" />
 </svg>

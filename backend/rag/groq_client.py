@@ -2,7 +2,10 @@ import os
 import logging
 import hashlib
 from typing import Dict, Tuple
+from dotenv import load_dotenv
 from groq import Groq
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -56,8 +59,8 @@ def generate(
         logger.info(f"Groq Cache Hit for model: {model}")
         return _groq_cache[cache_key]
         
-    retries = 4
-    delay = 12.0
+    retries = 3
+    delay = 1.5
     
     for attempt in range(retries):
         try:

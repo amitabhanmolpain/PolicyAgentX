@@ -1,6 +1,9 @@
 import os
 from dotenv import load_dotenv
-from src.vectorstore import FaissVectorStore
+try:
+    from .vectorstore import FaissVectorStore
+except ImportError:
+    from vectorstore import FaissVectorStore
 from langchain_groq import ChatGroq
 
 load_dotenv()
@@ -12,7 +15,10 @@ class RAGSearch:
         faiss_path = os.path.join(persist_dir, "faiss.index")
         meta_path = os.path.join(persist_dir, "metadata.pkl")
         if not (os.path.exists(faiss_path) and os.path.exists(meta_path)):
-            from data_loader import load_all_documents
+            try:
+                from .data_loader import load_all_documents
+            except ImportError:
+                from data_loader import load_all_documents
             docs = load_all_documents("data")
             self.vectorstore.build_from_documents(docs)
         else:

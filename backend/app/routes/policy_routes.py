@@ -7,7 +7,7 @@ from app.controllers.policy_controllers import (
     handle_health,
     handle_orchestrated_analysis,
     handle_delete_policy,
-    handle_improve_policy
+    handle_improve_policy,
 )
 
 policy_bp = Blueprint("policy", __name__)
@@ -15,7 +15,7 @@ policy_bp = Blueprint("policy", __name__)
 
 @policy_bp.route("/simulate", methods=["POST"])
 def simulate():
-    result, status = handle_simulation(request.json)
+    result, status = handle_simulation(request.get_json(silent=True) or {})
     return jsonify(result), status
 
 
@@ -27,22 +27,14 @@ def simulate_advanced():
     - Future projections
     - Historical comparison
     """
-    result, status = handle_simulation_with_rag(request.json)
+    result, status = handle_simulation_with_rag(request.get_json(silent=True) or {})
     return jsonify(result), status
 
 
 @policy_bp.route("/analyze-with-agents", methods=["POST"])
 def analyze_with_agents():
-    """Orchestrated analysis using RAG + all AI agents:
-    - Financial Agent: Revenue/cost analysis
-    - Demographic Agent: Income class impact
-    - Social Agent: Welfare & inclusion
-    - Economic Agent: GDP & employment predictions
-    - Business Agent: Industry impact
-    - Risk Agent: Risk assessment
-    - Government Agent: Stakeholder coordination
-    """
-    result, status = handle_orchestrated_analysis(request.json)
+    """Orchestrated analysis using RAG + all AI agents."""
+    result, status = handle_orchestrated_analysis(request.get_json(silent=True) or {})
     return jsonify(result), status
 
 
@@ -68,7 +60,7 @@ def delete_policy(policy_id):
 @policy_bp.route("/improve", methods=["POST"])
 def improve():
     """Generate an improved version of a policy and compare impacts"""
-    result, status = handle_improve_policy(request.json)
+    result, status = handle_improve_policy(request.get_json(silent=True) or {})
     return jsonify(result), status
 
 

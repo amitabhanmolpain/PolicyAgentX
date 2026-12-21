@@ -105,10 +105,15 @@ Note: Set "is_alert" to true if the severity is "high" or "severe", OR if the po
     parsed_res = _parse_json_safely(raw_response)
     
     # Extract individual fields with robust fallbacks
-    risk_score = parsed_res.get("conflict_risk_score", baseline_score * 10)
+    raw_score = parsed_res.get("conflict_risk_score", baseline_score * 10)
+    try:
+        risk_score = int(float(str(raw_score).replace("%", "").strip()))
+    except (ValueError, TypeError):
+        risk_score = max(0, min(100, baseline_score * 10))
     # Map scale 1-10 to 0-100 if score is extremely low
-    if risk_score <= 10 and risk_score > 0:
+    if 0 < risk_score <= 10:
         risk_score *= 10
+    risk_score = max(0, min(100, risk_score))
         
     severity = str(parsed_res.get("severity", "moderate")).lower()
     if severity not in ["low", "moderate", "high", "severe"]:

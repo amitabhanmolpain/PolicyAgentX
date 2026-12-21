@@ -25,8 +25,10 @@ def safe_float(val, default=0.0) -> float:
     if isinstance(val, (int, float)):
         return float(val)
     try:
-        cleaned = str(val).replace("%", "").replace(",", "").strip()
-        return float(cleaned)
+        import re
+        cleaned = str(val).replace(",", "").strip()
+        nums = re.findall(r"[-+]?\d+(?:\.\d+)?", cleaned)
+        return float(nums[0]) if nums else default
     except (ValueError, TypeError):
         return default
 
@@ -36,8 +38,10 @@ def safe_int(val, default=0) -> int:
     if isinstance(val, (int, float)):
         return int(val)
     try:
-        cleaned = str(val).replace("%", "").replace(",", "").strip()
-        return int(float(cleaned))
+        import re
+        cleaned = str(val).replace(",", "").strip()
+        nums = re.findall(r"[-+]?\d+(?:\.\d+)?", cleaned)
+        return int(float(nums[0])) if nums else default
     except (ValueError, TypeError):
         return default
 
@@ -234,8 +238,8 @@ Focus on:
             beneficiaries_percent=safe_float(impact_data.get("beneficiaries_percent")),
             sufferers_percent=safe_float(impact_data.get("sufferers_percent")),
             net_benefit_per_person=safe_float(impact_data.get("net_benefit_per_person_rupees")),
-            key_impacts=impact_data.get("key_positive_impacts", []) + 
-                       [f"NEGATIVE: {x}" for x in impact_data.get("key_negative_impacts", [])]
+            key_impacts=(impact_data.get("key_positive_impacts") or []) +
+                       [f"NEGATIVE: {x}" for x in (impact_data.get("key_negative_impacts") or [])]
         )
     
     async def project_future_impact(self, policy_text: str, 
@@ -515,7 +519,7 @@ if __name__ == "__main__":
     """
     
     print("Analyzing policy impact...")
-    analysis = engine.comprehensive_policy_analysis(sample_policy)
+    analysis = asyncio.run(engine.comprehensive_policy_analysis(sample_policy))
     
     # Print formatted report
     print(PolicyAnalysisReporter.format_policy_summary(analysis))

@@ -408,7 +408,7 @@ export const SimulatePolicyPage = () => {
           error.message.toLowerCase().includes("fetch") ||
           error.message.toLowerCase().includes("connect to backend")
         ) {
-          errorMessage = "Backend connection failed. Ensure the API server is running on http://localhost:5000.";
+          errorMessage = "Backend connection failed. Ensure the API server is running on http://localhost:5001.";
         } else if (error.message.includes("JSON")) {
           errorMessage = "Backend returned an invalid response. Check server logs.";
         } else if (error.message.includes("HTTP Error")) {

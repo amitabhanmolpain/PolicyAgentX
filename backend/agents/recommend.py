@@ -94,7 +94,7 @@ def _extract_section(text: str, section: str) -> str:
         start = text.find(f"{section}:")
         if start == -1:
             return ""
-        start += len(f"{section}:") + 1
+        start += len(f"{section}:")
         end = text.find("\n", start)
         if end == -1:
             end = len(text)

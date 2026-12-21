@@ -904,8 +904,9 @@ IMPORTANT:
         """Extract recommendations from numbered list"""
         recommendations = []
         for line in text.split("\n"):
-            if line.strip() and line[0].isdigit() and "." in line:
-                rec = line.split(".", 1)[-1].strip()
+            stripped = line.strip()
+            if stripped and stripped[0].isdigit() and "." in stripped:
+                rec = stripped.split(".", 1)[-1].strip()
                 if rec:
                     recommendations.append(rec)
         return recommendations[:5]
@@ -944,7 +945,7 @@ IMPORTANT:
 👥 DEMOGRAPHIC IMPACT BY INCOME CLASS
 ─────────────────────────────────────────────────────────────────────────────"""
         
-        for impact in state.get("demographic_impact", []):
+        for impact in (state.get("demographic_impact") or []):
             report += f"\n{impact.get('income_class')}: {impact.get('impact', 'Unknown')}"
         
         report += f"""
@@ -967,7 +968,7 @@ IMPORTANT:
 
 ⚠️  RISK ASSESSMENT
 ─────────────────────────────────────────────────────────────────────────────
-{self._format_list(state.get('risk_analysis', {}).get('risks', []))}
+{self._format_list((state.get('risk_analysis') or {}).get('risks', []))}
 
 🧠 STRUCTURED JSON ANALYSIS
 ─────────────────────────────────────────────────────────────────────────────

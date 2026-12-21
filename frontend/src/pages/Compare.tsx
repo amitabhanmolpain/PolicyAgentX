@@ -471,7 +471,7 @@ const ComparePage = () => {
           if (error.message.includes("timeout")) {
             errorMessage = "Comparison is taking too long. Retry shortly or simplify policy text.";
           } else if (error.message.includes("ERR_CONNECTION_REFUSED")) {
-            errorMessage = "Backend server is not responding on http://localhost:5000.";
+            errorMessage = "Backend server is not responding on http://localhost:5001.";
           } else {
             errorMessage = error.message;
           }

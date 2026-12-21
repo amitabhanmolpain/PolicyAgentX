@@ -2,6 +2,7 @@ from app.models.policy_input import PolicyInput
 from graph.policy_graph import graph, initialize_state
 from app.models.db_model import policy_collection
 from bson import ObjectId
+from bson.errors import InvalidId
 import traceback
 import json
 import re
@@ -142,12 +143,19 @@ def make_json_serializable(obj):
     """Convert any object to JSON-serializable format"""
     if isinstance(obj, ObjectId):
         return str(obj)
+    elif isinstance(obj, datetime):
+        return obj.isoformat()
     elif isinstance(obj, dict):
         return {k: make_json_serializable(v) for k, v in obj.items()}
     elif isinstance(obj, (list, tuple)):
         return [make_json_serializable(item) for item in obj]
     elif isinstance(obj, bytes):
-        return obj.decode('utf-8')
+        return obj.decode('utf-8', errors='ignore')
+    elif hasattr(obj, "item") and callable(obj.item):
+        try:
+            return obj.item()
+        except Exception:
+            return str(obj)
     else:
         return obj
 
@@ -290,9 +298,10 @@ def _build_conflict_alert(policy_text: str, risk_score: int, rag_context: str, h
     if risk_data and isinstance(risk_data, dict) and "is_alert" in risk_data:
         alert = bool(risk_data.get("is_alert", False)) or risk_score >= 70
     else:
-        # Fallback keyword matching for extreme language
+        # Fallback keyword matching for extreme language (normalize 1-10 vs 0-100 scale)
         severe_terms = ["ban all", "expel all", "restrict all", "discriminate against"]
-        alert = risk_score >= 8 or any(x in policy_blob for x in severe_terms)
+        normalized_100 = risk_score * 10 if 0 < risk_score <= 10 else risk_score
+        alert = normalized_100 >= 80 or any(x in policy_blob for x in severe_terms)
 
     if alert:
         message = (
@@ -516,12 +525,11 @@ def handle_simulation(data):
                 generated_cards = orchestration_result.get("frontend_cards", {})
                 frontend_cards = _merge_frontend_sections(generated_cards, fallback_sections)
 
-                # Merge key risk values into baseline result if present
+                # Preserve structured risk_agent fields while filling missing ones from orchestrator
                 if isinstance(orchestration_result.get("risk_analysis"), dict):
-                    result["risk_analysis"] = {
-                        **(result.get("risk_analysis") or {}),
-                        **orchestration_result.get("risk_analysis", {}),
-                    }
+                    merged_risk = dict(orchestration_result.get("risk_analysis", {}))
+                    merged_risk.update(result.get("risk_analysis") or {})
+                    result["risk_analysis"] = merged_risk
             except Exception as orchestrator_exc:
                 orchestrator_error = str(orchestrator_exc)
                 frontend_cards = fallback_sections
@@ -535,7 +543,11 @@ def handle_simulation(data):
         recommendation_data = result.get("recommendation", {})
         rag_context = str(result.get("rag_context", ""))
         historical_cases = result.get("historical_protest_cases", [])
-        conflict_score = int(risk_data.get("conflict_risk_score", risk_data.get("protest_risk_score", result.get("protest_risk_score", 5))))
+        raw_conflict_score = risk_data.get("conflict_risk_score", risk_data.get("protest_risk_score", result.get("protest_risk_score", 5)))
+        try:
+            conflict_score = int(float(str(raw_conflict_score).replace("%", "").strip()))
+        except (ValueError, TypeError):
+            conflict_score = 50
         conflict_alert = _build_conflict_alert(policy.text, conflict_score, rag_context, historical_cases, risk_data)
 
         # Fallbacks if Groq API fails or quota is exhausted
@@ -621,7 +633,7 @@ def handle_simulation(data):
             **conflict_alert,
             "is_alert": conflict_alert.get("conflict_alert", False),
             "risk": risk_data,
-            "conflict_alert": risk_data,
+            "conflict_alert": conflict_alert.get("conflict_alert", False),
             "economic_impact": economic_impact_str,
             "social_impact": social_impact_str,
             "business_impact": business_impact_str,
@@ -800,8 +812,12 @@ def handle_delete_policy(policy_id):
     try:
         if not policy_id:
             return {"error": "Policy ID is required"}, 400
-        
-        result = policy_collection.delete_one({"_id": ObjectId(policy_id)})
+        try:
+            object_id = ObjectId(policy_id)
+        except (InvalidId, TypeError):
+            return {"error": "Invalid policy ID format"}, 400
+
+        result = policy_collection.delete_one({"_id": object_id})
         
         if result.deleted_count == 0:
             return {"error": "Policy not found"}, 404

@@ -4,7 +4,10 @@ import numpy as np
 import pickle
 from typing import List, Any
 from sentence_transformers import SentenceTransformer
-from src.embedding import EmbeddingPipeline
+try:
+    from .embedding import EmbeddingPipeline
+except ImportError:
+    from embedding import EmbeddingPipeline
 
 class FaissVectorStore:
     def __init__(self, persist_dir: str = "faiss_store", embedding_model: str = "all-MiniLM-L6-v2", chunk_size: int = 1000, chunk_overlap: int = 200):
@@ -29,6 +32,9 @@ class FaissVectorStore:
         print(f"[INFO] Vector store built and saved to {self.persist_dir}")
 
     def add_embeddings(self, embeddings: np.ndarray, metadatas: List[Any] = None):
+        if embeddings is None or len(embeddings) == 0:
+            print("[WARN] No embeddings to add to Faiss index.")
+            return
         dim = embeddings.shape[1]
         if self.index is None:
             self.index = faiss.IndexFlatL2(dim)
@@ -54,11 +60,16 @@ class FaissVectorStore:
         print(f"[INFO] Loaded Faiss index and metadata from {self.persist_dir}")
 
     def search(self, query_embedding: np.ndarray, top_k: int = 5):
-        D, I = self.index.search(query_embedding, top_k)
+        if self.index is None or self.index.ntotal == 0:
+            return []
+        k = min(top_k, self.index.ntotal)
+        D, I = self.index.search(query_embedding, k)
         results = []
         for idx, dist in zip(I[0], D[0]):
+            if idx < 0:
+                continue
             meta = self.metadata[idx] if idx < len(self.metadata) else None
-            results.append({"index": idx, "distance": dist, "metadata": meta})
+            results.append({"index": int(idx), "distance": float(dist), "metadata": meta})
         return results
 
     def query(self, query_text: str, top_k: int = 5):
