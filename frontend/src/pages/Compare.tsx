@@ -1,9 +1,18 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import GlowCard from "@/components/GlowCard";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line } from "recharts";
-
-import { Award, Loader, AlertCircle, AlertTriangle } from "lucide-react";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  LineChart,
+  Line,
+} from "recharts";
+import { Award, Loader2, AlertCircle, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { Link } from "react-router-dom";
 import { getHistory, improvePolicy, simulatePolicy, FrontendCardsPayload } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 
@@ -17,6 +26,13 @@ interface PolicyMetrics {
   business_impact: string;
   government_impact: string;
 }
+
+type InnovationBlock = {
+  original: string;
+  upgrade: string;
+  benefit: string;
+  why_it_wins?: string;
+};
 
 interface ComparisonData {
   original_policy: string;
@@ -37,6 +53,14 @@ interface ComparisonData {
   improved_summary?: string;
   gemini_error?: string | null;
 }
+
+const tooltipStyle = {
+  background: "hsl(var(--chart-tooltip-bg))",
+  border: "1px solid hsl(var(--chart-tooltip-border))",
+  borderRadius: "6px",
+  color: "hsl(var(--chart-tooltip-text))",
+  fontSize: 12,
+};
 
 const sanitizeText = (text: string) => {
   return (text || "")
@@ -98,9 +122,7 @@ const toSimplePolicySummary = (text: string): string => {
     .replace(/\s+/g, " ")
     .trim();
 
-  const plain = sanitizeText(cleaned)
-    .replace(/\s+/g, " ")
-    .trim();
+  const plain = sanitizeText(cleaned).replace(/\s+/g, " ").trim();
 
   const sentences = plain
     .split(/(?<=[.!?])\s+/)
@@ -108,13 +130,8 @@ const toSimplePolicySummary = (text: string): string => {
     .filter((s) => s.length > 20)
     .slice(0, 2);
 
-  if (sentences.length > 0) {
-    return sentences.join(" ");
-  }
-
-  if (plain.length > 0) {
-    return plain.slice(0, 220);
-  }
+  if (sentences.length > 0) return sentences.join(" ");
+  if (plain.length > 0) return plain.slice(0, 220);
 
   return "This policy explains the main goal, who is affected, and how implementation can happen in India.";
 };
@@ -130,14 +147,17 @@ const isControversialPolicy = (text: string): boolean => {
     "ethnic", "racial", "persecution", "genocide", "massacre", "pogrom", "cleansing",
     "sectarian", "religious hatred", "religious conflict", "communal violence", "riots",
     "targeted killing", "targeted attack", "religious targeting", "faith-based discrimination",
-    "anti-semitism", "islamophobia", "hinduphobia", "christianophobia", "religious intolerance"
+    "anti-semitism", "islamophobia", "hinduphobia", "christianophobia", "religious intolerance",
   ];
-  
+
   const lower = (text || "").toLowerCase();
-  return controversialKeywords.some(keyword => lower.includes(keyword));
+  return controversialKeywords.some((keyword) => lower.includes(keyword));
 };
 
-const getDisruptionRiskAssessment = (policy: string, metrics: PolicyMetrics): { riskLevel: "critical" | "high" | "medium" | "low"; reasons: string[] } => {
+const getDisruptionRiskAssessment = (
+  policy: string,
+  metrics: PolicyMetrics
+): { riskLevel: "critical" | "high" | "medium" | "low"; reasons: string[] } => {
   const risks: string[] = [];
   let riskLevel: "critical" | "high" | "medium" | "low" = "low";
 
@@ -167,12 +187,6 @@ const getDisruptionRiskAssessment = (policy: string, metrics: PolicyMetrics): { 
   return { riskLevel, reasons: risks.length > 0 ? risks : ["Policy appears stable with manageable implementation risk."] };
 };
 
-type InnovationBlock = {
-  original: string;
-  upgrade: string;
-  benefit: string;
-};
-
 const getDynamicBenefitText = (upgrade: string, metrics: PolicyMetrics): string => {
   const normalized = normalizeDisplayText(upgrade).toLowerCase();
   const reasons: string[] = [];
@@ -190,78 +204,12 @@ const getDynamicBenefitText = (upgrade: string, metrics: PolicyMetrics): string 
     reasons.push("Strengthens local implementation and adoption.");
   }
 
-  if (metrics.sentiment_score >= 65) {
-    reasons.push("Supports stronger public trust and acceptance.");
-  }
-  if (metrics.gdp_growth >= 1) {
-    reasons.push("Improves macroeconomic upside versus the baseline.");
-  }
-  if (metrics.inflation_impact <= 0.5) {
-    reasons.push("Helps keep inflation pressure under control.");
-  }
+  if (metrics.sentiment_score >= 65) reasons.push("Supports stronger public trust and acceptance.");
+  if (metrics.gdp_growth >= 1) reasons.push("Improves macroeconomic upside versus the baseline.");
+  if (metrics.inflation_impact <= 0.5) reasons.push("Helps keep inflation pressure under control.");
 
-  if (reasons.length > 0) {
-    return reasons.slice(0, 2).join(" ");
-  }
-
+  if (reasons.length > 0) return reasons.slice(0, 2).join(" ");
   return "Provides a clearer execution path with better outcomes than the baseline policy.";
-};
-
-const getSafeguardRecommendations = (improvedPolicy: string, originalPolicy: string, metrics: PolicyMetrics): { safeguards: string[]; exclusions: string[]; hasResidualRisk: boolean } => {
-  const safeguards: string[] = [];
-  const exclusions: string[] = [];
-  let hasResidualRisk = false;
-
-  // If original policy is controversial, add specific exclusions for improved version
-  if (isControversialPolicy(originalPolicy)) {
-    hasResidualRisk = isControversialPolicy(improvedPolicy);
-    
-    if (!hasResidualRisk) {
-      exclusions.push("DO NOT revert to targeting, discriminating, or removing any religious/ethnic group.");
-      exclusions.push("DO NOT include any language about communal segregation or majoritarian policies.");
-      exclusions.push("DO NOT allow implementation without external oversight from minority rights bodies.");
-    } else {
-      exclusions.push("The improved policy STILL contains contentious language—seek legal review before implementation.");
-      safeguards.push("Mandate third-party audit by constitutional experts before rollout.");
-    }
-  }
-
-  // Safeguards based on metrics
-  if (metrics.sentiment_score < 50) {
-    safeguards.push("Conduct broad stakeholder consultation and public awareness campaigns before launch.");
-    if (!exclusions.includes("Ensure transparent cost-benefit analysis is published publicly.")) {
-      safeguards.push("Ensure transparent cost-benefit analysis is published publicly.");
-    }
-  }
-
-  if (metrics.employment_change < -2) {
-    exclusions.push("DO NOT implement without a parallel job retraining and transition support program.");
-    safeguards.push("Package with labor market adjustment schemes to protect workers.");
-  }
-
-  if (metrics.inflation_impact > 2) {
-    exclusions.push("DO NOT phase out existing support schemes simultaneously—stagger implementation.");
-    safeguards.push("Monitor inflation weekly and adjust implementation pace to prevent price shocks.");
-  }
-
-  if (metrics.gdp_growth < 0.5) {
-    safeguards.push("Build in performance review at 6-month and 12-month milestones; adjust if targets aren't met.");
-    exclusions.push("DO NOT commit to multi-year implementation without interim performance gates.");
-  }
-
-  if (metrics.sentiment_score >= 75 && metrics.gdp_growth >= 2) {
-    safeguards.push("This policy has strong public and economic support—fast-track implementation is viable.");
-  }
-
-  // Remove duplicates
-  const uniqueSafeguards = Array.from(new Set(safeguards));
-  const uniqueExclusions = Array.from(new Set(exclusions));
-
-  return {
-    safeguards: uniqueSafeguards.slice(0, 3),
-    exclusions: uniqueExclusions.slice(0, 3),
-    hasResidualRisk,
-  };
 };
 
 const getInnovationBlocks = (originalText: string, improvedText: string, metrics: PolicyMetrics): InnovationBlock[] => {
@@ -279,14 +227,8 @@ const getInnovationBlocks = (originalText: string, improvedText: string, metrics
     const benefitMatch = line.match(/^Benefit\s*:\s*(.+)$/i);
 
     if (originalMatch) {
-      if (current && (current.original || current.upgrade || current.benefit)) {
-        blocks.push(current);
-      }
-      current = {
-        original: normalizeDisplayText(originalMatch[1]),
-        upgrade: "",
-        benefit: "",
-      };
+      if (current && (current.original || current.upgrade || current.benefit)) blocks.push(current);
+      current = { original: normalizeDisplayText(originalMatch[1]), upgrade: "", benefit: "" };
       continue;
     }
 
@@ -300,20 +242,15 @@ const getInnovationBlocks = (originalText: string, improvedText: string, metrics
       continue;
     }
 
-    if (/^policy name\s*:/i.test(line) || /^execution blueprint\s*:/i.test(line) || /^expected measurable outcomes\s*:/i.test(line) || /^tech\/ai edge\s*:/i.test(line)) {
+    if (/^(policy name|execution blueprint|expected measurable outcomes|tech\/ai edge)\s*:/i.test(line)) {
       continue;
     }
 
-    if (current && !current.upgrade) {
-      current.upgrade = normalizeDisplayText(line);
-    } else if (current && !current.benefit) {
-      current.benefit = normalizeDisplayText(line);
-    }
+    if (current && !current.upgrade) current.upgrade = normalizeDisplayText(line);
+    else if (current && !current.benefit) current.benefit = normalizeDisplayText(line);
   }
 
-  if (current && (current.original || current.upgrade || current.benefit)) {
-    blocks.push(current);
-  }
+  if (current && (current.original || current.upgrade || current.benefit)) blocks.push(current);
 
   const parsed = blocks
     .map((block) => ({
@@ -324,9 +261,7 @@ const getInnovationBlocks = (originalText: string, improvedText: string, metrics
     .filter((block) => block.upgrade.length > 0)
     .slice(0, 3);
 
-  if (parsed.length > 0) {
-    return parsed;
-  }
+  if (parsed.length > 0) return parsed;
 
   const originalPoints = toPolicyPoints(originalText);
   const improvedPoints = toPolicyPoints(improvedText);
@@ -342,6 +277,26 @@ const getInnovationBlocks = (originalText: string, improvedText: string, metrics
       benefit: getDynamicBenefitText(sourceUpgrade, metrics),
     };
   });
+};
+
+const simplifyCriticalCons = (text: string): string => {
+  const lower = normalizeDisplayText(text).toLowerCase();
+
+  if (lower.includes("inflation")) return "Prices can rise and hurt poor families first.";
+  if (lower.includes("employment") || lower.includes("job")) return "Jobs can fall in the affected sector.";
+  if (lower.includes("small business") || lower.includes("msme") || lower.includes("business"))
+    return "Small businesses can face higher costs and pressure.";
+  if (lower.includes("farmer") || lower.includes("agricultur") || lower.includes("rural"))
+    return "Farmers may still lose money if support is not targeted well.";
+  if (lower.includes("inequality") || lower.includes("poor") || lower.includes("income"))
+    return "Poor households may gain less than expected.";
+  if (lower.includes("delay") || lower.includes("implementation"))
+    return "Slow rollout can block real benefits.";
+  if (lower.includes("leakage") || lower.includes("corruption") || lower.includes("middleman"))
+    return "Money can leak before reaching the real beneficiary.";
+  if (lower.includes("risk") || lower.includes("burden") || lower.includes("cost"))
+    return "The policy can create extra cost without enough gain.";
+  return "The policy is too weak and may not deliver real results.";
 };
 
 const getOriginalCons = (metrics: PolicyMetrics): string[] => {
@@ -366,61 +321,35 @@ const getOriginalCons = (metrics: PolicyMetrics): string[] => {
     .filter((line) => countStemMatches(line, negativeKeywords) > 0);
 
   const unique = Array.from(new Set(extracted.map(simplifyCriticalCons))).slice(0, 5);
-  if (unique.length > 0) {
-    return unique;
-  }
+  if (unique.length > 0) return unique;
 
   const fallback: string[] = [];
-  if (metrics.inflation_impact > 0) {
-    fallback.push("Prices can rise and hurt poor families first.");
-  }
-  if (metrics.employment_change < 0.5) {
-    fallback.push("Jobs can fall or stay flat in the affected sector.");
-  }
-  if (metrics.sentiment_score < 60) {
-    fallback.push("People may not trust the policy if benefits are unclear.");
-  }
-  if (metrics.gdp_growth < 1) {
-    fallback.push("The policy is too weak to create strong growth.");
-  }
+  if (metrics.inflation_impact > 0) fallback.push("Prices can rise and hurt poor families first.");
+  if (metrics.employment_change < 0.5) fallback.push("Jobs can fall or stay flat in the affected sector.");
+  if (metrics.sentiment_score < 60) fallback.push("People may not trust the policy if benefits are unclear.");
+  if (metrics.gdp_growth < 1) fallback.push("The policy is too weak to create strong growth.");
 
-  return fallback.length > 0
-    ? fallback
-    : ["The policy is too weak and may not deliver real results."];
+  return fallback.length > 0 ? fallback : ["The policy is too weak and may not deliver real results."];
 };
 
 const renderInnovationText = (text: string): string => {
   return normalizeDisplayText(text || "No specific upgrade provided.");
 };
 
-const simplifyCriticalCons = (text: string): string => {
-  const lower = normalizeDisplayText(text).toLowerCase();
-
-  if (lower.includes("inflation")) return "Prices can rise and hurt poor families first.";
-  if (lower.includes("employment") || lower.includes("job")) return "Jobs can fall in the affected sector.";
-  if (lower.includes("small business") || lower.includes("msme") || lower.includes("business")) return "Small businesses can face higher costs and pressure.";
-  if (lower.includes("farmer") || lower.includes("agricultur") || lower.includes("rural")) return "Farmers may still lose money if support is not targeted well.";
-  if (lower.includes("inequality") || lower.includes("poor") || lower.includes("income")) return "Poor households may gain less than expected.";
-  if (lower.includes("delay") || lower.includes("implementation")) return "Slow rollout can block real benefits.";
-  if (lower.includes("leakage") || lower.includes("corruption") || lower.includes("middleman")) return "Money can leak before reaching the real beneficiary.";
-  if (lower.includes("risk") || lower.includes("burden") || lower.includes("cost")) return "The policy can create extra cost without enough gain.";
-  return "The policy is too weak and may not deliver real results.";
-};
-
 const AnimatedValue = ({ target, suffix = "", decimals = 1 }: { target: number; suffix?: string; decimals?: number }) => {
   const [val, setVal] = useState(0);
   useEffect(() => {
     let start = 0;
-    const step = target / 40;
+    const step = target / 24;
     const interval = setInterval(() => {
       start += step;
-      if ((step > 0 && start >= target) || (step < 0 && start <= target)) {
+      if ((step > 0 && start >= target) || (step < 0 && start <= target) || step === 0) {
         setVal(target);
         clearInterval(interval);
       } else {
         setVal(start);
       }
-    }, 30);
+    }, 20);
     return () => clearInterval(interval);
   }, [target]);
   return <>{val.toFixed(decimals)}{suffix}</>;
@@ -447,23 +376,18 @@ const ComparePage = () => {
         if (cachedData && !needsRefresh && cachedSourceText && cachedSourceText === latestPolicyText) {
           const parsed = JSON.parse(cachedData) as ComparisonData;
           setData(parsed);
-          if ((parsed as any).gemini_error) {
-            setGeminiError((parsed as any).gemini_error);
-          }
+          if (parsed.gemini_error) setGeminiError(parsed.gemini_error);
           setLoading(false);
           return;
         }
-        
-        // Fetch last policy from history with timeout
+
         const historyPromise = getHistory();
         const timeoutPromise = new Promise((_, reject) =>
           setTimeout(() => reject(new Error("Request timeout")), 30000)
         );
-        
-        const history = await Promise.race([historyPromise, timeoutPromise]) as any[];
-        
-        console.log("Total history items:", history.length);
-        
+
+        const history = (await Promise.race([historyPromise, timeoutPromise])) as Array<Record<string, unknown>>;
+
         if (!history || history.length === 0) {
           toast({
             variant: "destructive",
@@ -473,12 +397,9 @@ const ComparePage = () => {
           setLoading(false);
           return;
         }
-        
-        // Filter to India policies only
-        const indiaHistory = history.filter(item => item.region === "India" || !item.region);
-        
-        console.log("India policies:", indiaHistory.length);
-        
+
+        const indiaHistory = history.filter((item) => item.region === "India" || !item.region);
+
         if (indiaHistory.length === 0) {
           toast({
             variant: "destructive",
@@ -488,26 +409,21 @@ const ComparePage = () => {
           setLoading(false);
           return;
         }
-        
-        // Find the first policy with valid text
+
         let lastPolicy = null;
         let policyText = "";
-        
+
         for (let i = 0; i < indiaHistory.length; i++) {
           const item = indiaHistory[i];
-          const text = item.policy_text || item.text || item.policy || "";
-          
+          const text = String(item.policy_text || item.text || item.policy || "");
           if (text && text.trim().length > 0) {
             lastPolicy = item;
             policyText = text;
-            console.log(`Found valid policy at index ${i}`);
             break;
           }
         }
-        
+
         if (!lastPolicy || !policyText.trim()) {
-          console.log("Sample history item:", indiaHistory[0]);
-          console.log("All history items count:", indiaHistory.length);
           toast({
             variant: "destructive",
             title: "Invalid policy",
@@ -516,10 +432,7 @@ const ComparePage = () => {
           setLoading(false);
           return;
         }
-        
-        console.log("Using policy:", policyText.slice(0, 100));
-        
-        // Generate improved version with a longer timeout; backend compare can take time.
+
         const comparisonData = await improvePolicy(policyText, { timeoutMs: 420000 });
         setData(comparisonData);
 
@@ -543,32 +456,26 @@ const ComparePage = () => {
         localStorage.setItem("policyCompareSourceText", policyText);
         localStorage.setItem("policyLatestPolicyText", policyText);
         localStorage.setItem("policyCompareNeedsRefresh", "false");
-        
-        // Check if there was a Gemini error
+
         if (comparisonData.gemini_error) {
           setGeminiError(comparisonData.gemini_error);
           toast({
             variant: "destructive",
-            title: "Gemini API Error",
-            description: "Could not generate AI improvements due to API quota. Showing heuristic improvements instead.",
+            title: "AI quota fallback",
+            description: "Showing heuristic improvements due to API quota limits.",
           });
         }
-        
       } catch (error) {
         let errorMessage = "Failed to load comparison";
-        
         if (error instanceof Error) {
           if (error.message.includes("timeout")) {
-            errorMessage = "Comparison is taking too long. Please retry in a moment, or simplify policy text for a faster run.";
+            errorMessage = "Comparison is taking too long. Retry shortly or simplify policy text.";
           } else if (error.message.includes("ERR_CONNECTION_REFUSED")) {
-            errorMessage = "Backend server is not responding. Please ensure the Flask server is running on http://localhost:5000";
+            errorMessage = "Backend server is not responding on http://localhost:5000.";
           } else {
             errorMessage = error.message;
           }
         }
-        
-        console.error("Compare page error:", error);
-        
         toast({
           variant: "destructive",
           title: "Error",
@@ -578,9 +485,8 @@ const ComparePage = () => {
         setLoading(false);
       }
     };
-    
-    // Add a small delay to ensure backend is ready
-    const timer = setTimeout(fetchAndCompare, 500);
+
+    const timer = setTimeout(fetchAndCompare, 300);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -591,135 +497,156 @@ const ComparePage = () => {
     isRecommended: boolean
   ) => {
     const disruption = getDisruptionRiskAssessment(policy, metrics);
-    const riskBgColors = {
-      critical: "bg-red-950/30 border-red-500/30",
-      high: "bg-orange-950/30 border-orange-500/30",
-      medium: "bg-amber-950/30 border-amber-500/30",
-      low: "bg-green-950/30 border-green-500/30",
-    };
 
     return (
-    <GlowCard hoverable={false} className="relative p-10">
-      {isRecommended && (
-        <div className="absolute -top-3 left-10 flex items-center gap-2 px-4 py-1.5 rounded-full text-[10px] font-display font-bold uppercase tracking-[0.2em] bg-white text-black shadow-[0_0_20px_rgba(255,255,255,0.3)]">
-          <Award className="w-3 h-3" /> Recommended
-        </div>
-      )}
-      {!isRecommended && disruption.riskLevel !== "low" && (
-        <div className="absolute -top-3 right-10 flex items-center gap-1 px-3 py-1 rounded-full text-[8px] font-bold uppercase tracking-widest border border-red-500/40 bg-red-950/20">
-          <span className="text-red-400">⚠️ {disruption.riskLevel.toUpperCase()} RISK</span>
-        </div>
-      )}
-      <h3 className="text-xl font-display font-bold text-foreground mb-2 mt-2 tracking-tight">{label}</h3>
-      <div className="mb-8">
-        <p className="text-[10px] uppercase tracking-[0.15em] text-muted-foreground mb-2 font-semibold">
-          {isRecommended ? "What We Innovated And Why It Benefits" : "Original Policy Baseline"}
-        </p>
-        {isRecommended ? (
-          <div className="space-y-4">
-            {(data?.innovation_blocks && data.innovation_blocks.length > 0
-              ? data.innovation_blocks
-              : getInnovationBlocks(data?.original_policy || "", policy, metrics)
-            ).map((block, idx) => (
-              <div key={`${idx}-${block.original.slice(0, 20)}`} className="inner-card-surface animated-card rounded-xl border border-border/30 bg-black/20 p-4 space-y-2">
-                <p className="text-xs text-muted-foreground leading-relaxed"><span className="text-white font-semibold">Issue:</span> {renderInnovationText(block.original)}</p>
-                <p className="text-xs text-white leading-relaxed"><span className="font-semibold">Fix:</span> {renderInnovationText(block.upgrade)}</p>
-                <p className="text-xs text-cyan-300 leading-relaxed"><span className="font-semibold">Impact:</span> {renderInnovationText(block.why_it_wins)}</p>
-              </div>
-            ))}
+      <div
+        className={`rounded-lg border bg-card p-6 flex flex-col justify-between ${
+          isRecommended ? "border-success/40" : "border-border"
+        }`}
+      >
+        <div>
+          <div className="mb-4 flex items-start justify-between gap-3 border-b border-border pb-4">
+            <div>
+              <p className="section-eyebrow">
+                {isRecommended ? "Revised Proposal" : "Baseline Proposal"}
+              </p>
+              <h3 className="mt-1 text-lg font-semibold tracking-tight text-foreground">{label}</h3>
+            </div>
+            {isRecommended ? (
+              <span className="status-badge-positive shrink-0">
+                <Award className="h-3 w-3" />
+                Recommended
+              </span>
+            ) : disruption.riskLevel !== "low" ? (
+              <span className="status-badge-negative shrink-0">
+                <AlertTriangle className="h-3 w-3" />
+                {disruption.riskLevel} risk
+              </span>
+            ) : (
+              <span className="status-badge-neutral shrink-0">Baseline</span>
+            )}
           </div>
-        ) : (
-          <div className="space-y-3">
-            <p className="text-xs text-muted-foreground leading-relaxed">{normalizeDisplayText(toSimplePolicySummary(policy))}</p>
-            {disruption.riskLevel !== "low" && (
-              <div className={`inner-card-surface animated-card rounded-lg border p-3 ${riskBgColors[disruption.riskLevel]}`}>
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-red-400" />
-                  <div className="text-xs space-y-1">
-                    <p className="font-semibold text-white">Disruption Risk Alert</p>
-                    {disruption.reasons.map((reason, idx) => (
-                      <p key={idx} className="text-muted-foreground leading-relaxed">{reason}</p>
-                    ))}
+
+          <div className="mb-6">
+            {isRecommended ? (
+              <div className="space-y-3">
+                {(data?.innovation_blocks && data.innovation_blocks.length > 0
+                  ? data.innovation_blocks
+                  : getInnovationBlocks(data?.original_policy || "", policy, metrics)
+                ).map((block, idx) => (
+                  <div
+                    key={`${idx}-${block.original.slice(0, 20)}`}
+                    className="rounded-md border border-border bg-surface-subtle p-3.5 space-y-1.5 text-xs"
+                  >
+                    <p className="text-muted-foreground leading-relaxed">
+                      <span className="font-semibold text-foreground">Issue:</span>{" "}
+                      {renderInnovationText(block.original)}
+                    </p>
+                    <p className="text-foreground leading-relaxed">
+                      <span className="font-semibold">Fix:</span>{" "}
+                      {renderInnovationText(block.upgrade)}
+                    </p>
+                    <p className="text-accent leading-relaxed">
+                      <span className="font-semibold">Impact:</span>{" "}
+                      {renderInnovationText(block.why_it_wins || block.benefit)}
+                    </p>
                   </div>
-                </div>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  {normalizeDisplayText(toSimplePolicySummary(policy))}
+                </p>
+                {disruption.riskLevel !== "low" && (
+                  <div className="rounded-md border border-destructive/30 bg-danger-subtle p-3.5">
+                    <div className="flex items-start gap-2.5">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                      <div className="text-xs space-y-1">
+                        <p className="font-semibold text-destructive">Disruption Risk Alert</p>
+                        {disruption.reasons.map((reason, idx) => (
+                          <p key={idx} className="text-foreground/85 leading-relaxed">
+                            {reason}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
-        )}
-      </div>
-      
-      <div className="space-y-6 mt-4">
-        {[
-          { label: "GDP Growth", value: metrics.gdp_growth, suffix: "%" },
-          { label: "Employment Change", value: metrics.employment_change, suffix: "%" },
-          { label: "Inflation Impact", value: metrics.inflation_impact, suffix: "%" },
-          { label: "Sentiment", value: metrics.sentiment_score, suffix: "%" },
-        ].map((item) => (
-          <div key={item.label} className="group">
-            <div className="flex justify-between items-center mb-1">
-              <span className="text-[10px] text-muted-foreground uppercase tracking-[0.15em] font-semibold">{item.label}</span>
-              <span className={`font-display font-bold text-xl tracking-tighter ${item.value >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                <AnimatedValue target={item.value} suffix={item.suffix} decimals={1} />
-              </span>
+        </div>
+
+        <div className="space-y-4 border-t border-border pt-5">
+          {[
+            { label: "GDP Growth", value: metrics.gdp_growth, suffix: "%" },
+            { label: "Employment Change", value: metrics.employment_change, suffix: "%" },
+            { label: "Inflation Impact", value: metrics.inflation_impact, suffix: "%" },
+            { label: "Public Sentiment", value: metrics.sentiment_score, suffix: "%" },
+          ].map((item) => (
+            <div key={item.label}>
+              <div className="mb-1.5 flex items-center justify-between text-xs">
+                <span className="text-muted-foreground font-medium">{item.label}</span>
+                <span
+                  className={`metric-value text-sm font-semibold ${
+                    item.value >= 0 ? "text-success" : "text-destructive"
+                  }`}
+                >
+                  <AnimatedValue target={item.value} suffix={item.suffix} decimals={1} />
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-sm bg-secondary">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${Math.min(100, Math.abs(item.value) * 10 + 15)}%` }}
+                  transition={{ duration: 0.5, ease: "easeOut" }}
+                  className={`h-full ${item.value >= 0 ? "bg-success" : "bg-destructive"}`}
+                />
+              </div>
             </div>
-            <div className="h-1 w-full bg-secondary rounded-full overflow-hidden">
-              <motion.div 
-                initial={{ width: 0 }}
-                animate={{ width: `${Math.min(100, Math.abs(item.value) * 10 + 20)}%` }}
-                transition={{ duration: 1.5, ease: "circOut" }}
-                className={`h-full rounded-full ${item.value >= 0 ? "bg-emerald-500/30" : "bg-rose-500/30"}`}
-              />
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
-    </GlowCard>
     );
   };
 
   if (loading) {
     return (
-      <div className="container mx-auto px-8 py-20 max-w-6xl flex items-center justify-center min-h-[60vh]">
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="flex flex-col items-center gap-4"
-        >
-          <motion.div
-            animate={{ rotate: 360 }}
-            transition={{ duration: 2, repeat: Infinity, ease: "linear" }}
-          >
-            <Loader className="w-8 h-8 text-accent" />
-          </motion.div>
-          <p className="text-muted-foreground text-sm">Generating improved policy and comparison...</p>
-        </motion.div>
+      <div className="container mx-auto flex min-h-[60vh] max-w-6xl items-center justify-center px-4 py-20">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+          <p className="text-sm font-medium text-foreground">Generating policy comparison</p>
+          <p className="text-xs text-muted-foreground">Evaluating baseline and revised scenarios...</p>
+        </div>
       </div>
     );
   }
 
   if (!data) {
     return (
-      <div className="container mx-auto px-8 py-20 max-w-6xl">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-center"
-        >
-          <h1 className="text-4xl md:text-5xl font-display font-bold text-gradient mb-4 tracking-tight">
-            Policy Comparison
-          </h1>
-          <p className="text-secondary-foreground">No policies available for comparison. Run a simulation first.</p>
-        </motion.div>
+      <div className="container mx-auto max-w-6xl px-4 py-20 sm:px-6">
+        <div className="rounded-lg border border-dashed border-border bg-card px-6 py-16 text-center">
+          <h1 className="text-xl font-semibold text-foreground">No policy available to compare</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Run a policy simulation first, then return here to inspect baseline vs. improved outcomes.
+          </p>
+          <Link to="/simulate-policy" className="premium-button-primary mt-6 text-xs">
+            Open simulator
+          </Link>
+        </div>
       </div>
     );
   }
 
-  const improvedPolicyPoints = (data.improved_policy_points && data.improved_policy_points.length > 0)
-    ? data.improved_policy_points.map((p) => normalizeDisplayText(p)).filter((p) => p.length > 10)
-    : toPolicyPoints(data.improved_policy);
-  const originalPolicyCons = (data.original_policy_cons && data.original_policy_cons.length > 0)
-    ? data.original_policy_cons.map((c) => normalizeDisplayText(c)).filter((c) => c.length > 10)
-    : getOriginalCons(data.original_metrics);
+  const improvedPolicyPoints =
+    data.improved_policy_points && data.improved_policy_points.length > 0
+      ? data.improved_policy_points.map((p) => normalizeDisplayText(p)).filter((p) => p.length > 10)
+      : toPolicyPoints(data.improved_policy);
+  const originalPolicyCons =
+    data.original_policy_cons && data.original_policy_cons.length > 0
+      ? data.original_policy_cons.map((c) => normalizeDisplayText(c)).filter((c) => c.length > 10)
+      : getOriginalCons(data.original_metrics);
   const originalPolicyDisruption = getDisruptionRiskAssessment(data.original_policy, data.original_metrics);
   const hideImprovedPolicy = originalPolicyDisruption.riskLevel !== "low";
 
@@ -764,42 +691,50 @@ const ComparePage = () => {
   };
 
   return (
-    <div className="container mx-auto px-8 py-20 max-w-6xl">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="mb-16 text-center"
-      >
-        <h1 className="text-4xl md:text-5xl font-display font-bold text-gradient mb-4 tracking-tight">
+    <div className="container mx-auto max-w-6xl px-4 py-12 sm:px-6 md:py-16 space-y-8">
+      {/* Header */}
+      <div className="border-b border-border pb-6">
+        <p className="section-eyebrow">Side-by-Side Analysis</p>
+        <h1 className="mt-1.5 text-3xl font-semibold tracking-tight text-foreground">
           Policy Comparison
         </h1>
-        <p className="text-secondary-foreground font-light tracking-wide max-w-xl mx-auto leading-relaxed">
-          AI-generated comparison of original vs improved policy framework to identify optimal socio-economic outcomes.
+        <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">
+          Baseline policy versus AI-revised framework across macroeconomic, labor, inflation, and sentiment indicators.
         </p>
-      </motion.div>
+      </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-12">
-        {renderPolicyCard(
-          data.original_policy,
-          data.original_metrics,
-          "Original Policy",
-          false
-        )}
+      {/* API Error Warning */}
+      {geminiError && (
+        <div className="rounded-lg border border-warning/40 bg-warning-subtle p-4 flex items-start gap-3">
+          <AlertCircle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
+          <div className="text-xs">
+            <p className="font-semibold text-warning">API Quota Fallback Active</p>
+            <p className="mt-0.5 text-foreground/85">
+              AI revision used a heuristic fallback due to API quota limits. Verify recommendations before adopting.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Side-by-side cards */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {renderPolicyCard(data.original_policy, data.original_metrics, "Original Policy", false)}
         {hideImprovedPolicy ? (
-          <GlowCard hoverable={false} className="p-10 border-red-500/30 bg-red-950/10">
-            <p className="text-[10px] uppercase tracking-[0.2em] text-red-300 mb-4 font-bold">Improved Policy Hidden</p>
-            <div className="rounded-lg border border-red-500/30 bg-red-950/20 p-4">
-              <p className="text-sm text-red-200 font-semibold mb-2">Conflict Risk Detected</p>
-              <p className="text-xs text-red-100 leading-relaxed mb-3">
-                This policy may cause social conflict or unrest. Improved policy suggestions are intentionally withheld for safety.
-              </p>
-              <div className="space-y-1">
-                {originalPolicyDisruption.reasons.slice(0, 3).map((reason, idx) => (
-                  <p key={idx} className="text-xs text-red-200 leading-relaxed">{idx + 1}. {reason}</p>
-                ))}
-              </div>
-            </div>
-          </GlowCard>
+          <div className="rounded-lg border border-destructive/40 bg-danger-subtle p-6">
+            <p className="section-eyebrow text-destructive mb-2">Improved Policy Withheld</p>
+            <h3 className="text-lg font-semibold text-foreground mb-2">Conflict Risk Detected</h3>
+            <p className="text-sm text-muted-foreground leading-relaxed mb-4">
+              This policy may trigger social conflict or unrest. Automated improvement suggestions are intentionally withheld for safety.
+            </p>
+            <ul className="space-y-1.5 text-xs text-foreground">
+              {originalPolicyDisruption.reasons.slice(0, 3).map((reason, idx) => (
+                <li key={idx}>
+                  <span className="metric-value font-semibold text-destructive mr-1.5">{idx + 1}.</span>
+                  {reason}
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : (
           renderPolicyCard(
             data.improved_policy,
@@ -810,25 +745,109 @@ const ComparePage = () => {
         )}
       </div>
 
-      {/* API Error Warning */}
-      {geminiError && (
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mb-12 p-4 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-start gap-3"
-        >
-          <AlertCircle className="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-semibold text-amber-400">API Rate Limit Exceeded</p>
-            <p className="text-xs text-amber-300 mt-1">The AI policy improvement used a fallback method due to API quota limits. The comparison is based on heuristic enhancements rather than AI-generated improvements.</p>
+      {/* Key Takeaways */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {!hideImprovedPolicy && (
+          <div className="rounded-lg border border-success/30 bg-card p-6">
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-success mb-4">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Key Revisions
+            </p>
+            <ol className="space-y-2.5 text-sm text-foreground leading-relaxed">
+              {improvedPolicyPoints.map((point, index) => (
+                <li key={`${index}-${point.slice(0, 20)}`} className="flex gap-2.5">
+                  <span className="metric-value text-xs font-semibold text-success mt-0.5 shrink-0">
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  <span>{point}</span>
+                </li>
+              ))}
+            </ol>
           </div>
-        </motion.div>
+        )}
+
+        <div className={`rounded-lg border border-destructive/30 bg-card p-6 ${hideImprovedPolicy ? "md:col-span-2" : ""}`}>
+          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-destructive mb-4">
+            <AlertTriangle className="h-3.5 w-3.5" />
+            Baseline Drawbacks
+          </p>
+          <ol className="space-y-2.5 text-sm text-foreground leading-relaxed">
+            {originalPolicyCons.map((item, index) => (
+              <li key={`${index}-${item.slice(0, 20)}`} className="flex gap-2.5">
+                <span className="metric-value text-xs font-semibold text-destructive mt-0.5 shrink-0">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <span>{item}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+
+      {/* Charts */}
+      {!hideImprovedPolicy && (
+        <div className="rounded-lg border border-border bg-card p-6">
+          <div className="mb-6 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <p className="section-eyebrow">Metric Comparison Charts</p>
+            <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-sm bg-[hsl(var(--chart-line-gdp))]" />
+                GDP
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-sm bg-[hsl(var(--chart-line-employment))]" />
+                Employment
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-sm bg-[hsl(var(--chart-line-sentiment))]" />
+                Sentiment
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div>
+              <p className="mb-3 text-xs font-medium text-muted-foreground">Delta by metric (%)</p>
+              <div className="chart-canvas h-[250px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={improvementChartData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--chart-grid))" vertical={false} />
+                    <XAxis dataKey="name" stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} />
+                    <YAxis stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} />
+                    <Tooltip contentStyle={tooltipStyle} formatter={(val) => [`${val}%`, "Change"]} />
+                    <Bar dataKey="value" radius={[4, 4, 0, 0]} fill="hsl(var(--chart-bar-positive))" maxBarSize={48} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-3 text-xs font-medium text-muted-foreground">Original vs improved trajectory</p>
+              <div className="chart-canvas h-[250px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={dynamicComparisonData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--chart-grid))" vertical={false} />
+                    <XAxis dataKey="stage" stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} />
+                    <YAxis stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} />
+                    <Tooltip contentStyle={tooltipStyle} />
+                    <Line type="monotone" dataKey="gdp" stroke="hsl(var(--chart-line-gdp))" strokeWidth={2} dot={{ r: 4 }} name="GDP" />
+                    <Line type="monotone" dataKey="employment" stroke="hsl(var(--chart-line-employment))" strokeWidth={2} dot={{ r: 4 }} name="Employment" />
+                    <Line type="monotone" dataKey="sentiment" stroke="hsl(var(--chart-line-sentiment))" strokeWidth={2} dot={{ r: 4 }} name="Sentiment" />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
-      <GlowCard hoverable={false} className="p-8 mb-12 bg-secondary/10 border-border/20">
-        <div className="flex items-center justify-between mb-6">
-          <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground font-bold">7-Section Side-by-Side Diff</p>
-          {sectionDiffLoading && <span className="text-xs text-muted-foreground animate-pulse">Loading section diff...</span>}
+      {/* 7-Section Diff */}
+      <div className="rounded-lg border border-border bg-card p-6">
+        <div className="mb-5 flex items-center justify-between gap-2">
+          <p className="section-eyebrow">Structured Section Diff</p>
+          {sectionDiffLoading && (
+            <span className="text-xs text-muted-foreground animate-pulse">Loading diff...</span>
+          )}
         </div>
 
         {!sectionDiff && !sectionDiffLoading && (
@@ -843,19 +862,32 @@ const ComparePage = () => {
               const changed = hasChanged(originalSection, improvedSection);
 
               return (
-                <div key={key} className={`animated-card rounded-lg border p-4 ${changed ? "border-emerald-500/40 bg-emerald-500/5" : "border-border/30 bg-black/10"}`}>
-                  <div className="flex items-center justify-between mb-2">
-                    <p className="text-xs uppercase tracking-[0.15em] font-bold text-white">{sectionTitle(key)}</p>
-                    {changed && <span className="text-[10px] text-emerald-300 uppercase tracking-[0.12em]">Changed</span>}
+                <div
+                  key={key}
+                  className={`rounded-md border p-4 ${
+                    changed ? "border-success/35 bg-surface-subtle" : "border-border bg-surface-subtle"
+                  }`}
+                >
+                  <div className="mb-3 flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-foreground">{sectionTitle(key)}</p>
+                    {changed ? (
+                      <span className="status-badge-positive">Changed</span>
+                    ) : (
+                      <span className="status-badge-neutral">Unchanged</span>
+                    )}
                   </div>
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                    <div className="inner-card-surface animated-card rounded-md border border-border/25 bg-black/25 p-3">
-                      <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground mb-2">Original</p>
-                      <pre className="text-xs whitespace-pre-wrap break-words text-muted-foreground">{JSON.stringify(originalSection, null, 2)}</pre>
+                    <div className="rounded border border-border bg-card p-3">
+                      <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">Original</p>
+                      <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-muted-foreground">
+                        {JSON.stringify(originalSection, null, 2)}
+                      </pre>
                     </div>
-                    <div className={`inner-card-surface animated-card rounded-md border p-3 ${changed ? "border-emerald-500/30 bg-emerald-500/10" : "border-border/25 bg-black/25"}`}>
-                      <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground mb-2">Improved</p>
-                      <pre className={`text-xs whitespace-pre-wrap break-words ${changed ? "text-emerald-200" : "text-muted-foreground"}`}>{JSON.stringify(improvedSection, null, 2)}</pre>
+                    <div className={`rounded border p-3 ${changed ? "border-success/30 bg-success-subtle" : "border-border bg-card"}`}>
+                      <p className="mb-1.5 text-[11px] font-medium text-muted-foreground">Improved</p>
+                      <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-foreground">
+                        {JSON.stringify(improvedSection, null, 2)}
+                      </pre>
                     </div>
                   </div>
                 </div>
@@ -863,173 +895,46 @@ const ComparePage = () => {
             })}
           </div>
         )}
-      </GlowCard>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-12">
-        {!hideImprovedPolicy && (
-          <GlowCard hoverable={false} className="p-8 bg-secondary/10 border-emerald-500/30">
-            <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-400 mb-5 font-bold">Improved Policy In Clear Points</p>
-            <ul className="space-y-3">
-              {improvedPolicyPoints.map((point, index) => (
-                <li key={`${index}-${point.slice(0, 20)}`} className="text-sm text-emerald-100 leading-relaxed">
-                  {index + 1}. {point}
-                </li>
-              ))}
-            </ul>
-          </GlowCard>
-        )}
-
-        <GlowCard hoverable={false} className={`p-8 bg-secondary/10 border-rose-500/30 ${hideImprovedPolicy ? "md:col-span-2" : ""}`}>
-          <p className="text-[10px] uppercase tracking-[0.2em] text-rose-400 mb-5 font-bold">Cons Of Original Policy</p>
-          <ul className="space-y-3">
-            {originalPolicyCons.map((item, index) => (
-              <li key={`${index}-${item.slice(0, 20)}`} className="text-sm text-rose-100 leading-relaxed">
-                {index + 1}. {item}
-              </li>
-            ))}
-          </ul>
-        </GlowCard>
       </div>
 
-      {!hideImprovedPolicy && (
-        <GlowCard hoverable={false} className="chart-panel p-10 mb-12 bg-secondary/10 border-border/20">
-          <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground mb-8 font-bold">Dynamic Graphs For Improved Policy</p>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-            <div className="h-[280px]">
-              <p className="text-xs text-muted-foreground mb-4">Improvement by metric</p>
-              <div className="chart-canvas h-[240px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={improvementChartData}>
-                  <defs>
-                    <linearGradient id="cmpImprovementBarGradient" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stopColor="hsl(var(--chart-line-secondary))" stopOpacity={0.95} />
-                      <stop offset="100%" stopColor="hsl(var(--chart-bar-positive))" stopOpacity={0.94} />
-                      <animateTransform
-                        attributeName="gradientTransform"
-                        type="translate"
-                        values="-1 0;1 0;-1 0"
-                        dur="9s"
-                        repeatCount="indefinite"
-                      />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="4 4" stroke="hsl(var(--chart-grid))" />
-                  <XAxis dataKey="name" stroke="hsl(var(--chart-axis))" fontSize={11} />
-                  <YAxis stroke="hsl(var(--chart-axis))" fontSize={11} />
-                  <Tooltip
-                    contentStyle={{
-                      background: "hsl(var(--chart-tooltip-bg))",
-                      border: "1px solid hsl(var(--chart-tooltip-border))",
-                      borderRadius: "10px",
-                      color: "hsl(var(--chart-tooltip-text))",
-                      fontSize: 12,
-                    }}
-                    formatter={(value) => [`${value}%`, "Improvement"]}
-                  />
-                  <Bar dataKey="value" radius={[6, 6, 0, 0]} fill="url(#cmpImprovementBarGradient)" />
-                </BarChart>
-              </ResponsiveContainer>
-              </div>
-            </div>
-
-            <div className="h-[280px]">
-              <p className="text-xs text-muted-foreground mb-4">Original vs improved trend</p>
-              <div className="chart-canvas h-[240px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={dynamicComparisonData}>
-                  <defs>
-                    <linearGradient id="cmpLineGdpGradient" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stopColor="hsl(var(--chart-line-gdp))" stopOpacity={0.95} />
-                      <stop offset="100%" stopColor="hsl(var(--chart-bar-positive))" stopOpacity={0.95} />
-                      <animateTransform
-                        attributeName="gradientTransform"
-                        type="translate"
-                        values="-1 0;1 0;-1 0"
-                        dur="11s"
-                        repeatCount="indefinite"
-                      />
-                    </linearGradient>
-                    <linearGradient id="cmpLineEmploymentGradient" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stopColor="hsl(var(--chart-line-employment))" stopOpacity={0.95} />
-                      <stop offset="100%" stopColor="hsl(var(--chart-line-secondary))" stopOpacity={0.95} />
-                      <animateTransform
-                        attributeName="gradientTransform"
-                        type="translate"
-                        values="1 0;-1 0;1 0"
-                        dur="10s"
-                        repeatCount="indefinite"
-                      />
-                    </linearGradient>
-                    <linearGradient id="cmpLineSentimentGradient" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stopColor="hsl(var(--chart-line-sentiment))" stopOpacity={0.95} />
-                      <stop offset="100%" stopColor="hsl(var(--chart-line-secondary))" stopOpacity={0.95} />
-                      <animateTransform
-                        attributeName="gradientTransform"
-                        type="translate"
-                        values="-1 0;1 0;-1 0"
-                        dur="8s"
-                        repeatCount="indefinite"
-                      />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="4 4" stroke="hsl(var(--chart-grid))" />
-                  <XAxis dataKey="stage" stroke="hsl(var(--chart-axis))" fontSize={11} />
-                  <YAxis stroke="hsl(var(--chart-axis))" fontSize={11} />
-                  <Tooltip
-                    contentStyle={{
-                      background: "hsl(var(--chart-tooltip-bg))",
-                      border: "1px solid hsl(var(--chart-tooltip-border))",
-                      borderRadius: "10px",
-                      color: "hsl(var(--chart-tooltip-text))",
-                      fontSize: 12,
-                    }}
-                  />
-                  <Line type="monotone" dataKey="gdp" stroke="url(#cmpLineGdpGradient)" strokeWidth={2.6} dot={{ r: 4 }} name="GDP" />
-                  <Line type="monotone" dataKey="employment" stroke="url(#cmpLineEmploymentGradient)" strokeWidth={2.6} dot={{ r: 4 }} name="Employment" />
-                  <Line type="monotone" dataKey="sentiment" stroke="url(#cmpLineSentimentGradient)" strokeWidth={2.6} dot={{ r: 4 }} name="Sentiment" />
-                </LineChart>
-              </ResponsiveContainer>
-              </div>
-            </div>
-          </div>
-        </GlowCard>
-      )}
-
-      {/* Benefits Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        <GlowCard hoverable={false} className="p-10 bg-secondary/10 border-border/20">
-          <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground mb-6 font-bold">Original Policy Impact</p>
-          <div className="space-y-4">
+      {/* Narrative Summary */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="rounded-lg border border-border bg-card p-6">
+          <p className="section-eyebrow mb-4">Original Impact Summary</p>
+          <div className="space-y-4 text-xs">
             <div>
-              <p className="text-[9px] text-muted-foreground uppercase mb-2">Economic Impact</p>
-              <p className="text-xs text-foreground leading-relaxed">
+              <p className="font-semibold text-foreground mb-1">Economic</p>
+              <p className="text-muted-foreground leading-relaxed">
                 {normalizeDisplayText(data.original_summary || data.original_metrics.economic_impact).slice(0, 220)}
               </p>
             </div>
             <div>
-              <p className="text-[9px] text-muted-foreground uppercase mb-2">Social Impact</p>
-              <p className="text-xs text-foreground leading-relaxed">{normalizeDisplayText(data.original_metrics.social_impact).slice(0, 220)}</p>
+              <p className="font-semibold text-foreground mb-1">Social</p>
+              <p className="text-muted-foreground leading-relaxed">
+                {normalizeDisplayText(data.original_metrics.social_impact).slice(0, 220)}
+              </p>
             </div>
           </div>
-        </GlowCard>
+        </div>
 
         {!hideImprovedPolicy && (
-          <GlowCard hoverable={false} className="p-10 bg-secondary/10 border-emerald-500/30">
-            <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-400 mb-6 font-bold">✨ Improved Policy Benefits</p>
-            <div className="space-y-4">
+          <div className="rounded-lg border border-success/30 bg-card p-6">
+            <p className="section-eyebrow text-success mb-4">Improved Impact Summary</p>
+            <div className="space-y-4 text-xs">
               <div>
-                <p className="text-[9px] text-muted-foreground uppercase mb-2">Economic Impact</p>
-                <p className="text-xs text-foreground leading-relaxed">
+                <p className="font-semibold text-foreground mb-1">Economic</p>
+                <p className="text-muted-foreground leading-relaxed">
                   {normalizeDisplayText(data.improved_summary || data.improved_metrics.economic_impact).slice(0, 220)}
                 </p>
               </div>
               <div>
-                <p className="text-[9px] text-muted-foreground uppercase mb-2">Social Impact</p>
-                <p className="text-xs text-foreground leading-relaxed">{normalizeDisplayText(data.improved_metrics.social_impact).slice(0, 220)}</p>
+                <p className="font-semibold text-foreground mb-1">Social</p>
+                <p className="text-muted-foreground leading-relaxed">
+                  {normalizeDisplayText(data.improved_metrics.social_impact).slice(0, 220)}
+                </p>
               </div>
             </div>
-          </GlowCard>
+          </div>
         )}
       </div>
     </div>

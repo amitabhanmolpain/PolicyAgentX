@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { AlertCircle, FileUp, RotateCcw, Sparkles } from "lucide-react";
-import GlowCard from "@/components/GlowCard";
+import { AlertCircle, FileText, RotateCcw } from "lucide-react";
 import ChatInput from "@/components/ChatInput";
 import ChatMessageList from "@/components/ChatMessageList";
 import { Button } from "@/components/ui/button";
@@ -22,7 +21,8 @@ const storageKeys = {
 const introMessage: Message = {
   id: "rag-intro",
   role: "assistant",
-  content: "Upload a PDF policy document, then ask questions about it. I’ll retrieve relevant chunks from ChromaDB and answer with Gemini.",
+  content:
+    "Upload a PDF policy document and ask questions against it. Relevant passages are retrieved from ChromaDB to ground each answer.",
 };
 
 const RagChatPage = () => {
@@ -65,10 +65,10 @@ const RagChatPage = () => {
   }, [uploadedFileName]);
 
   const statusText = useMemo(() => {
-    if (uploading) return "Indexing document into ChromaDB...";
-    if (loading) return "Retrieving context and querying Gemini...";
+    if (uploading) return "Indexing document...";
+    if (loading) return "Retrieving context...";
     if (uploadedFileName) return `Indexed: ${uploadedFileName}`;
-    return "Ready to ingest a PDF";
+    return "No document indexed";
   }, [loading, uploading, uploadedFileName]);
 
   const pushAssistantMessage = (content: string) => {
@@ -80,14 +80,24 @@ const RagChatPage = () => {
     const pendingId = `${Date.now()}-pending`;
 
     setLoading(true);
-    setMessages((prev) => prev.concat([userMessage, { id: pendingId, role: "assistant", content: "Searching the indexed document..." }]));
+    setMessages((prev) =>
+      prev.concat([userMessage, { id: pendingId, role: "assistant", content: "Searching the indexed document..." }])
+    );
 
     try {
       const result = await chatWithRag({ question: message, top_k: 4 });
-      setMessages((prev) => prev.filter((entry) => entry.id !== pendingId).concat([{ id: `${Date.now()}-answer`, role: "assistant", content: result.answer || "No answer returned." }]));
+      setMessages((prev) =>
+        prev
+          .filter((entry) => entry.id !== pendingId)
+          .concat([{ id: `${Date.now()}-answer`, role: "assistant", content: result.answer || "No answer returned." }])
+      );
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "Unable to answer the question.";
-      setMessages((prev) => prev.filter((entry) => entry.id !== pendingId).concat([{ id: `${Date.now()}-error`, role: "assistant", content: `Error: ${errorMessage}` }]));
+      setMessages((prev) =>
+        prev
+          .filter((entry) => entry.id !== pendingId)
+          .concat([{ id: `${Date.now()}-error`, role: "assistant", content: `Error: ${errorMessage}` }])
+      );
       toast({
         variant: "destructive",
         title: "Chat failed",
@@ -103,7 +113,9 @@ const RagChatPage = () => {
     try {
       const result = await uploadPDF(file);
       setUploadedFileName(result.filename || file.name);
-      pushAssistantMessage(`Indexed ${result.chunks_indexed ?? 0} chunks from ${result.filename || file.name}. You can ask questions now.`);
+      pushAssistantMessage(
+        `Indexed ${result.chunks_indexed ?? 0} chunks from ${result.filename || file.name}. You can ask questions now.`
+      );
       toast({
         title: "Document indexed",
         description: result.message || "PDF uploaded successfully.",
@@ -146,70 +158,66 @@ const RagChatPage = () => {
   };
 
   return (
-    <div className="relative min-h-[calc(100vh-4rem)] overflow-hidden bg-background">
-      <div className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.08),transparent_40%),radial-gradient(circle_at_20%_80%,rgba(14,165,233,0.18),transparent_25%),radial-gradient(circle_at_80%_20%,rgba(16,185,129,0.12),transparent_25%)]" />
-      <div className="absolute inset-0 -z-10 opacity-[0.04] bg-[linear-gradient(transparent_0_95%,rgba(255,255,255,0.15)_95%)] bg-[length:100%_18px]" />
-
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 pb-40 pt-8 md:px-6">
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="flex flex-col gap-4 rounded-3xl border border-border/60 bg-card/70 p-6 shadow-2xl backdrop-blur-xl md:flex-row md:items-center md:justify-between"
-        >
-          <div className="space-y-2">
-            <div className="flex items-center gap-3">
-              <Sparkles className="h-5 w-5 text-accent" />
-              <h1 className="font-display text-3xl font-bold tracking-tight text-foreground">Policy Assistant</h1>
-            </div>
+    <div className="min-h-[calc(100vh-3.5rem)] bg-background">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 pb-44 pt-8 sm:px-6">
+        <div className="flex flex-col gap-4 rounded-lg border border-border bg-card p-6 md:flex-row md:items-center md:justify-between">
+          <div className="space-y-1.5">
+            <p className="section-eyebrow">Document Q&amp;A</p>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">Policy Assistant</h1>
             <p className="max-w-2xl text-sm text-muted-foreground">
-              Upload a PDF, index it once in ChromaDB, then ask questions that are answered from retrieved document context through Gemini.
+              Upload a PDF policy draft, index it once, and query specific clauses with grounded retrieval.
             </p>
-            <div className="flex flex-wrap items-center gap-2 pt-1 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-              <span className="rounded-full border border-border/60 bg-background/60 px-3 py-1">{statusText}</span>
-              <span className="rounded-full border border-border/60 bg-background/60 px-3 py-1">{uploadedFileName ? "Document ready" : "No document indexed"}</span>
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              <span className={uploadedFileName ? "status-badge-positive" : "status-badge-neutral"}>
+                {statusText}
+              </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={handleNewChat} className="gap-2">
-              <RotateCcw className="h-4 w-4" />
-              New Chat
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <Button type="button" variant="outline" size="sm" onClick={handleNewChat} className="gap-1.5 h-8 text-xs">
+              <RotateCcw className="h-3.5 w-3.5" />
+              New chat
             </Button>
-            <Button type="button" variant="outline" onClick={handleReset} className="gap-2 border-red-500/30 text-red-300 hover:bg-red-500/10 hover:text-red-200">
-              <AlertCircle className="h-4 w-4" />
-              Reset Index
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleReset}
+              className="gap-1.5 h-8 text-xs border-destructive/30 text-destructive hover:bg-danger-subtle hover:text-destructive"
+            >
+              <AlertCircle className="h-3.5 w-3.5" />
+              Reset index
             </Button>
           </div>
-        </motion.div>
+        </div>
 
-        <GlowCard hoverable={false} className="border border-border/60 bg-card/30 p-4 md:p-6">
+        <div className="rounded-lg border border-border bg-card p-4 sm:p-6">
           <ChatMessageList messages={messages} loading={loading || uploading} />
-        </GlowCard>
+        </div>
 
         <AnimatePresence>
           {uploadedFileName && (
             <motion.div
-              initial={{ opacity: 0, y: 8 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
+              exit={{ opacity: 0 }}
+              className="flex items-center justify-between gap-4 rounded-lg border border-border bg-surface-subtle px-4 py-3"
             >
-              <GlowCard hoverable={false} className="flex items-center justify-between gap-4 border border-border/60 bg-card/50 px-4 py-3">
-                <div className="flex items-center gap-3 text-sm text-muted-foreground">
-                  <FileUp className="h-4 w-4 text-accent" />
-                  <span>Indexed document: {uploadedFileName}</span>
-                </div>
-                <Button type="button" variant="ghost" size="sm" onClick={handleReset} className="text-xs uppercase tracking-[0.15em]">
-                  Clear vector store
-                </Button>
-              </GlowCard>
+              <div className="flex items-center gap-2.5 text-xs text-foreground">
+                <FileText className="h-4 w-4 text-accent" />
+                <span>Indexed document: <strong className="font-medium">{uploadedFileName}</strong></span>
+              </div>
+              <Button type="button" variant="ghost" size="sm" onClick={handleReset} className="h-7 text-xs">
+                Clear
+              </Button>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
 
-      <div className="fixed bottom-0 left-0 right-0 z-30 pointer-events-none">
-        <div className="mx-auto w-full max-w-5xl px-4 pb-4 pointer-events-auto">
+      <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-background/95 backdrop-blur-md">
+        <div className="mx-auto w-full max-w-5xl px-4 py-3 sm:px-6">
           <ChatInput onSendMessage={handleSendMessage} onUpload={handleUpload} isLoading={loading || uploading} />
         </div>
       </div>

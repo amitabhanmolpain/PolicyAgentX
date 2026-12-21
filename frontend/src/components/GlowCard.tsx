@@ -10,29 +10,19 @@ interface GlowCardProps {
   hoverable?: boolean;
 }
 
-const glowMap = {
-  blue: "glow-blue",
-  violet: "glow-violet",
-  cyan: "glow-cyan",
-  green: "glow-green",
-  red: "glow-red",
-};
-
-const GlowCard = ({ children, className, glowColor = "blue", delay = 0, hoverable = true }: GlowCardProps) => (
+const GlowCard = ({ children, className, delay = 0, hoverable = true }: GlowCardProps) => (
   <motion.div
-    initial={{ opacity: 0, y: 20 }}
+    initial={{ opacity: 0, y: 8 }}
     animate={{ opacity: 1, y: 0 }}
-    transition={{ duration: 0.5, delay, ease: "easeOut" }}
-    whileHover={hoverable ? { y: -4 } : undefined}
+    transition={{ duration: 0.25, delay, ease: "easeOut" }}
     className={cn(
-      "glass rounded-2xl p-8 transition-all duration-300",
-      hoverable && "hover:glow-card-hover hover:border-foreground/15",
+      "rounded-lg border border-border bg-card p-6 transition-colors duration-150",
+      hoverable && "hover:border-foreground/25 hover:bg-surface",
       className
     )}
   >
     {children}
   </motion.div>
 );
-
 
 export default GlowCard;

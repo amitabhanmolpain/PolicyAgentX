@@ -35,11 +35,12 @@ const UploadButton: React.FC<UploadButtonProps> = ({ onUpload, disabled }) => {
         type="button"
         variant="ghost"
         size="icon"
+        aria-label="Upload PDF document"
         onClick={handleClick}
         disabled={disabled}
-        className="text-muted-foreground hover:text-white transition-colors"
+        className="h-8 w-8 text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
       >
-        <Paperclip className="h-5 w-5" />
+        <Paperclip className="h-4 w-4" />
       </Button>
     </div>
   );

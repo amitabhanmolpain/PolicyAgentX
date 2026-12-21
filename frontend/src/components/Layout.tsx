@@ -9,24 +9,22 @@ const Layout = ({ children }: { children: ReactNode }) => {
   const hideFooter = location.pathname === "/simulate-policy";
 
   return (
-    <div className="app-shell-bg min-h-screen flex flex-col bg-background relative overflow-hidden">
-      <div className="app-shell-noise absolute inset-0 -z-10 opacity-70" />
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
       <Header />
       <AnimatePresence mode="wait">
         <motion.main
           key={location.pathname}
-          initial={{ opacity: 0, y: 15 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -15 }}
-          transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-          className="flex-1 pt-28"
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: "easeOut" }}
+          className="flex-1 pt-14"
         >
           {children}
         </motion.main>
       </AnimatePresence>
       {!hideFooter && <Footer />}
     </div>
-
   );
 };
 

@@ -439,16 +439,16 @@ export default function DinoLoadingGame() {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <p className="text-[10px] uppercase tracking-[0.15em] text-muted-foreground font-semibold">
-          Policy analysis in progress... play while loading
+        <p className="text-[11px] uppercase tracking-[0.08em] text-muted-foreground font-medium">
+          Analysis in progress · play while waiting
         </p>
-        <div className="flex items-center gap-3">
-          <p className="text-sm font-bold text-emerald-300">Score: {score}</p>
-          <p className="text-xs font-semibold text-cyan-300">Best: {bestScore}</p>
+        <div className="flex items-center gap-4 metric-value">
+          <p className="text-xs font-semibold text-success">Score: {score}</p>
+          <p className="text-xs font-medium text-muted-foreground">Best: {bestScore}</p>
         </div>
       </div>
 
-      <div className="relative w-full overflow-hidden rounded-xl border border-border/30 bg-black/30">
+      <div className="relative w-full overflow-hidden rounded-md border border-border bg-[#0b1120]">
         <button
           type="button"
           onClick={() => void jump()}
@@ -464,17 +464,16 @@ export default function DinoLoadingGame() {
         </button>
 
         {gameOver && (
-          <div className="absolute inset-0 bg-black/65 backdrop-blur-[1px] flex items-center justify-center p-3">
-            <div className="rounded-lg border border-rose-500/40 bg-rose-950/30 px-4 py-3 text-center space-y-2">
-              <p className="text-rose-300 font-bold text-sm uppercase tracking-[0.12em]">Game Over</p>
-              <p className="text-xs text-rose-100">You hit an obstacle.</p>
-              <p className="text-xs text-cyan-200">Score: {score} | Best: {bestScore}</p>
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-[1px] flex items-center justify-center p-3">
+            <div className="rounded-md border border-border bg-card px-5 py-4 text-center space-y-2 shadow-lg">
+              <p className="text-destructive font-semibold text-xs uppercase tracking-[0.08em]">Game Over</p>
+              <p className="text-xs text-muted-foreground">Score: {score} · Best: {bestScore}</p>
               <button
                 type="button"
                 onClick={() => void jump()}
-                className="mt-1 text-xs px-3 py-1.5 rounded-md border border-cyan-400/35 bg-cyan-400/10 text-cyan-200 hover:bg-cyan-400/20"
+                className="premium-button-primary mt-1 py-1.5 px-3 text-xs"
               >
-                Restart (Space / Tap)
+                Restart
               </button>
             </div>
           </div>
@@ -482,8 +481,8 @@ export default function DinoLoadingGame() {
       </div>
 
       <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-        <span>Jump: Space / Arrow Up / Tap | Mid-air Boost: 1x</span>
-        <span>{gameOver ? "Press Space or tap Restart." : "Outer-space run active: bird + rock obstacles."}</span>
+        <span>Jump: Space / Arrow Up / Tap · Mid-air boost: 1x</span>
+        <span>{gameOver ? "Press Space or click Restart." : "Running"}</span>
       </div>
     </div>
   );

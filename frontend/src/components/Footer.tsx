@@ -1,16 +1,27 @@
+import { Link } from "react-router-dom";
+
 const Footer = () => (
-  <footer className="border-t border-border/80 py-12 mt-auto bg-background">
-    <div className="container mx-auto px-8 text-center flex flex-col items-center gap-4">
-      <div className="h-[1px] w-20 bg-gradient-to-r from-transparent via-accent/30 to-transparent" />
-      <p className="text-xs text-muted-foreground uppercase tracking-[0.2em] font-medium">
-        PolicyAgentX <span className="mx-2 opacity-30">|</span> <span className="opacity-60 text-[10px]">Simulate. Analyze. Decide.</span>
-      </p>
-      <p className="text-[10px] text-muted-foreground/40 mt-1">
-        &copy; {new Date().getFullYear()} Advanced Policy Simulation Systems.
-      </p>
+  <footer className="mt-auto border-t border-border bg-background">
+    <div className="container mx-auto flex flex-col items-center justify-between gap-3 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:px-6">
+      <div className="flex items-center gap-3">
+        <span className="font-semibold text-foreground">PolicyAgentX</span>
+        <span className="text-border">|</span>
+        <span>Policy simulation &amp; impact analysis for India</span>
+      </div>
+      <div className="flex items-center gap-5">
+        <Link to="/simulate-policy" className="hover:text-foreground transition-colors">
+          Simulate
+        </Link>
+        <Link to="/compare" className="hover:text-foreground transition-colors">
+          Compare
+        </Link>
+        <Link to="/history" className="hover:text-foreground transition-colors">
+          History
+        </Link>
+        <span className="text-muted-foreground/70">&copy; {new Date().getFullYear()}</span>
+      </div>
     </div>
   </footer>
 );
-
 
 export default Footer;

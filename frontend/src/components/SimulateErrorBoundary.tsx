@@ -29,14 +29,14 @@ export default class SimulateErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="rounded-xl border border-red-500/30 bg-red-950/20 p-4">
-          <p className="text-[10px] uppercase tracking-[0.14em] text-red-300 font-semibold mb-2">
+        <div className="rounded-md border border-destructive/30 bg-danger-subtle p-4">
+          <p className="text-[11px] uppercase tracking-[0.08em] text-destructive font-semibold mb-1.5">
             Render Error Recovered
           </p>
-          <p className="text-sm text-red-100 mb-2">
-            Part of the analysis view failed to render, but the app is still running.
+          <p className="text-sm text-foreground mb-1">
+            Part of the analysis view failed to render, but the application is still running.
           </p>
-          <p className="text-xs text-red-200/90">{this.state.message}</p>
+          <p className="text-xs font-mono text-muted-foreground">{this.state.message}</p>
         </div>
       );
     }
