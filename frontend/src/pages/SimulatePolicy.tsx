@@ -8,7 +8,7 @@ import SimulateErrorBoundary from "@/components/SimulateErrorBoundary";
 import { simulatePolicy, SimulationResult } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
-import { RotateCcw, AlertTriangle } from "lucide-react";
+import { RotateCcw, AlertTriangle, X } from "lucide-react";
 import {
   LineChart,
   Line,
@@ -115,6 +115,7 @@ export const SimulatePolicyPage = () => {
   const [showResults, setShowResults] = useState(false);
   const [, setShowIndiaWarning] = useState(false);
   const [hasControversialPolicy, setHasControversialPolicy] = useState(false);
+  const [dismissedResultAlert, setDismissedResultAlert] = useState(false);
   const [emergencyAlertActive, setEmergencyAlertActive] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
 
@@ -195,7 +196,6 @@ export const SimulatePolicyPage = () => {
     const savedMessages = localStorage.getItem("policySimulationChat");
     const savedResults = localStorage.getItem("policySimulationResults");
     const savedShowResults = localStorage.getItem("policySimulationShowResults");
-    const savedControversial = localStorage.getItem("policySimulationControversial");
 
     const defaultMsg: Message = {
       id: "initial-ai",
@@ -234,13 +234,9 @@ export const SimulatePolicyPage = () => {
       }
     }
 
-    if (savedControversial) {
-      try {
-        setHasControversialPolicy(JSON.parse(savedControversial));
-      } catch {
-        // Ignore parse errors.
-      }
-    }
+    // Clear any stale high-risk banner saved from a previous session
+    localStorage.removeItem("policySimulationControversial");
+    setHasControversialPolicy(false);
   }, []);
 
   useEffect(() => {
@@ -259,7 +255,9 @@ export const SimulatePolicyPage = () => {
   }, [showResults]);
 
   useEffect(() => {
-    localStorage.setItem("policySimulationControversial", JSON.stringify(hasControversialPolicy));
+    if (!hasControversialPolicy) {
+      localStorage.removeItem("policySimulationControversial");
+    }
   }, [hasControversialPolicy]);
 
   useEffect(() => {
@@ -293,6 +291,7 @@ export const SimulatePolicyPage = () => {
     setShowResults(false);
     setApiResults(null);
     setHasControversialPolicy(false);
+    setDismissedResultAlert(false);
     setEmergencyAlertActive(false);
     stopEmergencyAlarm();
   };
@@ -304,6 +303,7 @@ export const SimulatePolicyPage = () => {
 
   const handleSendMessage = async (content: string) => {
     setShowResults(false);
+    setDismissedResultAlert(false);
     setLoading(true);
 
     const userMsg: Message = { id: Date.now().toString(), role: "user", content };
@@ -657,12 +657,24 @@ export const SimulatePolicyPage = () => {
           >
             <div className="mx-auto flex max-w-5xl items-start gap-3">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-              <div className="text-xs">
+              <div className="flex-1 text-xs">
                 <p className="font-semibold text-destructive">High Risk Alert</p>
                 <p className="mt-0.5 text-foreground/85">
                   This policy contains contentious content that could trigger social unrest or communal tension. Review with domain experts.
                 </p>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setHasControversialPolicy(false);
+                  localStorage.removeItem("policySimulationControversial");
+                }}
+                aria-label="Dismiss high risk alert"
+                title="Dismiss alert"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive/80 transition-colors hover:bg-destructive/15 hover:text-destructive"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
           </motion.div>
         )}
@@ -729,10 +741,10 @@ export const SimulatePolicyPage = () => {
                 </div>
 
                 {/* Risk / Conflict Banner */}
-                {riskPayload?.is_alert && (
+                {riskPayload?.is_alert && !dismissedResultAlert && (
                   <div className="rounded-lg border border-destructive/40 bg-danger-subtle p-5 flex gap-3.5 items-start">
                     <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
-                    <div className="space-y-2">
+                    <div className="flex-1 space-y-2">
                       <h3 className="text-sm font-semibold text-destructive">
                         Conflict &amp; Discrimination Alert
                       </h3>
@@ -752,6 +764,15 @@ export const SimulatePolicyPage = () => {
                         </div>
                       )}
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setDismissedResultAlert(true)}
+                      aria-label="Dismiss conflict alert"
+                      title="Dismiss alert"
+                      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive/80 transition-colors hover:bg-destructive/15 hover:text-destructive"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
                   </div>
                 )}
 

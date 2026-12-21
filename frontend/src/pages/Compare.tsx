@@ -11,7 +11,7 @@ import {
   LineChart,
   Line,
 } from "recharts";
-import { Award, Loader2, AlertCircle, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { Award, Loader2, AlertCircle, AlertTriangle, CheckCircle2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { getHistory, improvePolicy, simulatePolicy, FrontendCardsPayload } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
@@ -707,12 +707,21 @@ const ComparePage = () => {
       {groqError && (
         <div className="rounded-lg border border-warning/40 bg-warning-subtle p-4 flex items-start gap-3">
           <AlertCircle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
-          <div className="text-xs">
+          <div className="flex-1 text-xs">
             <p className="font-semibold text-warning">Groq API Fallback Active</p>
             <p className="mt-0.5 text-foreground/85">
               Groq revision used a heuristic fallback due to API limits or errors. Verify recommendations before adopting.
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setGroqError(null)}
+            aria-label="Dismiss fallback banner"
+            title="Dismiss banner"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-warning/80 transition-colors hover:bg-warning/15 hover:text-warning"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
