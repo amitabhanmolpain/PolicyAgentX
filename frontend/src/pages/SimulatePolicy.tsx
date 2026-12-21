@@ -731,46 +731,60 @@ export const SimulatePolicyPage = () => {
 
                 {/* 4-column score strip */}
                 {apiResults && (
-                  <div className="overflow-hidden rounded-lg border border-border bg-card">
+                  <div className="card-elevated overflow-hidden">
                     <div className="grid grid-cols-2 divide-y divide-border md:grid-cols-4 md:divide-x md:divide-y-0">
                       {[
                         { label: "Economic", score: quickScoreMap.economic, bar: "bg-[hsl(var(--chart-line-gdp))]" },
                         { label: "Social", score: quickScoreMap.social, bar: "bg-[hsl(var(--chart-line-employment))]" },
                         { label: "Business", score: quickScoreMap.business, bar: "bg-[hsl(var(--chart-line-primary))]" },
                         { label: "Government", score: quickScoreMap.government, bar: "bg-[hsl(var(--chart-line-sentiment))]" },
-                      ].map((r, idx) => (
-                        <div
-                          key={r.label}
-                          className={`p-5 ${idx % 2 === 1 ? "border-l border-border md:border-l-0" : ""}`}
-                        >
-                          <p className="text-xs font-medium text-muted-foreground">{r.label}</p>
-                          <p className="metric-value mt-1.5 text-2xl font-semibold text-foreground">
-                            {r.score}%
-                          </p>
-                          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-sm bg-secondary">
-                            <div
-                              className={`h-full transition-all duration-500 ${r.bar}`}
-                              style={{ width: `${r.score}%` }}
-                            />
+                      ].map((r, idx) => {
+                        const rating = r.score >= 65 ? "Favorable" : r.score >= 45 ? "Mixed" : "Weak";
+                        const ratingClass =
+                          r.score >= 65 ? "text-success" : r.score >= 45 ? "text-warning" : "text-destructive";
+                        return (
+                          <div
+                            key={r.label}
+                            className={`p-5 ${idx % 2 === 1 ? "border-l border-border md:border-l-0" : ""}`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-medium text-muted-foreground">{r.label}</p>
+                              <span className={`text-[11px] font-medium ${ratingClass}`}>{rating}</span>
+                            </div>
+                            <p className="metric-value mt-2 text-3xl font-semibold tracking-tight text-foreground">
+                              {r.score}<span className="text-base font-medium text-muted-foreground ml-0.5">%</span>
+                            </p>
+                            <div className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                              <div
+                                className={`h-full rounded-full transition-all duration-500 ${r.bar}`}
+                                style={{ width: `${r.score}%` }}
+                              />
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
 
                 {/* Impact Details */}
                 {apiResults && (
-                  <div className="rounded-lg border border-border bg-card p-6">
-                    <p className="section-eyebrow mb-4">Impact Summary Notes</p>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="card-elevated p-6">
+                    <div className="mb-5 flex items-center justify-between border-b border-border/70 pb-3.5">
+                      <p className="text-[15px] font-semibold tracking-tight text-foreground">Impact Summary Notes</p>
+                      <span className="text-[11px] text-muted-foreground">Key domain takeaways</span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                       {[
                         { label: "Economic & Social", value: `${apiResults.economic_impact || ""}\n${apiResults.social_impact || ""}` },
                         { label: "Business & Government", value: `${apiResults.business_impact || ""}\n${apiResults.government_impact || ""}` },
-                      ].map((section) => (
-                        <div key={section.label} className="space-y-2.5">
-                          <p className="text-xs font-semibold text-foreground">{section.label}</p>
-                          <div className="space-y-2">
+                      ].map((section, sIdx) => (
+                        <div
+                          key={section.label}
+                          className={`space-y-3.5 ${sIdx === 1 ? "md:border-l md:border-border/70 md:pl-8" : ""}`}
+                        >
+                          <p className="section-eyebrow">{section.label}</p>
+                          <div className="divide-y divide-border/60">
                             {splitImpactLines(section.value).map((line, lineIdx) => {
                               const [rawLabel, ...rest] = line.split(":");
                               const hasLabel = rest.length > 0;
@@ -778,12 +792,9 @@ export const SimulatePolicyPage = () => {
                               const content = hasLabel ? rest.join(":").trim() : line;
 
                               return (
-                                <div
-                                  key={lineIdx}
-                                  className="rounded-md border border-border bg-surface-subtle px-3.5 py-2.5"
-                                >
-                                  <p className="text-[11px] font-medium text-accent mb-0.5">{label}</p>
-                                  <p className="text-xs text-muted-foreground leading-relaxed">{content}</p>
+                                <div key={lineIdx} className="py-2.5 first:pt-0 last:pb-0">
+                                  <p className="text-[11px] font-semibold text-accent mb-0.5">{label}</p>
+                                  <p className="text-xs text-foreground/85 leading-relaxed">{content}</p>
                                 </div>
                               );
                             })}
@@ -795,7 +806,7 @@ export const SimulatePolicyPage = () => {
                 )}
 
                 {/* Overall Impact Chart */}
-                <div className="rounded-lg border border-border bg-card p-6">
+                <div className="card-elevated p-6">
                   <div className="mb-4 flex items-center justify-between">
                     <p className="section-eyebrow">Overall Impact Score</p>
                     <span className="text-[11px] text-muted-foreground">0 – 100 scale</span>
@@ -814,8 +825,8 @@ export const SimulatePolicyPage = () => {
                 </div>
 
                 {/* Trend & Distribution Charts */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  <div className="rounded-lg border border-border bg-card p-6">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                  <div className="card-elevated p-6">
                     <div className="mb-4 flex items-center justify-between">
                       <p className="section-eyebrow">Trend Forecast</p>
                       <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
@@ -843,7 +854,7 @@ export const SimulatePolicyPage = () => {
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-border bg-card p-6">
+                  <div className="card-elevated p-6">
                     <div className="mb-4 flex items-center justify-between">
                       <p className="section-eyebrow">Impact Distribution</p>
                       <span className="text-[11px] text-muted-foreground">By domain</span>

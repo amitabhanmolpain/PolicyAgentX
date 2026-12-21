@@ -104,7 +104,7 @@ const HistoryPage = () => {
       </div>
 
       {loading ? (
-        <div className="overflow-hidden rounded-lg border border-border bg-card divide-y divide-border">
+        <div className="card-elevated overflow-hidden divide-y divide-border">
           {Array.from({ length: 4 }).map((_, i) => (
             <div key={i} className="p-5 flex items-center justify-between gap-4">
               <div className="space-y-2 flex-1">
@@ -127,7 +127,7 @@ const HistoryPage = () => {
           </Link>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border bg-card divide-y divide-border">
+        <div className="card-elevated overflow-hidden divide-y divide-border">
           {historyData.map((item, i) => (
             <div
               key={item._id || i}

@@ -500,8 +500,8 @@ const ComparePage = () => {
 
     return (
       <div
-        className={`rounded-lg border bg-card p-6 flex flex-col justify-between ${
-          isRecommended ? "border-success/40" : "border-border"
+        className={`card-elevated p-6 flex flex-col justify-between ${
+          isRecommended ? "border-success/45" : ""
         }`}
       >
         <div>
@@ -529,24 +529,24 @@ const ComparePage = () => {
 
           <div className="mb-6">
             {isRecommended ? (
-              <div className="space-y-3">
+              <div className="divide-y divide-border/70">
                 {(data?.innovation_blocks && data.innovation_blocks.length > 0
                   ? data.innovation_blocks
                   : getInnovationBlocks(data?.original_policy || "", policy, metrics)
                 ).map((block, idx) => (
                   <div
                     key={`${idx}-${block.original.slice(0, 20)}`}
-                    className="rounded-md border border-border bg-surface-subtle p-3.5 space-y-1.5 text-xs"
+                    className="py-3.5 first:pt-0 last:pb-0 space-y-1.5 text-xs"
                   >
                     <p className="text-muted-foreground leading-relaxed">
                       <span className="font-semibold text-foreground">Issue:</span>{" "}
                       {renderInnovationText(block.original)}
                     </p>
-                    <p className="text-foreground leading-relaxed">
+                    <p className="text-foreground leading-relaxed border-l-2 border-success pl-3">
                       <span className="font-semibold">Fix:</span>{" "}
                       {renderInnovationText(block.upgrade)}
                     </p>
-                    <p className="text-accent leading-relaxed">
+                    <p className="text-accent leading-relaxed pl-3.5">
                       <span className="font-semibold">Impact:</span>{" "}
                       {renderInnovationText(block.why_it_wins || block.benefit)}
                     </p>
@@ -748,14 +748,14 @@ const ComparePage = () => {
       {/* Key Takeaways */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {!hideImprovedPolicy && (
-          <div className="rounded-lg border border-success/30 bg-card p-6">
+          <div className="card-elevated p-6 border-t-2 border-t-success">
             <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-success mb-4">
               <CheckCircle2 className="h-3.5 w-3.5" />
               Key Revisions
             </p>
-            <ol className="space-y-2.5 text-sm text-foreground leading-relaxed">
+            <ol className="divide-y divide-border/60 text-sm text-foreground leading-relaxed">
               {improvedPolicyPoints.map((point, index) => (
-                <li key={`${index}-${point.slice(0, 20)}`} className="flex gap-2.5">
+                <li key={`${index}-${point.slice(0, 20)}`} className="flex gap-3 py-2.5 first:pt-0 last:pb-0">
                   <span className="metric-value text-xs font-semibold text-success mt-0.5 shrink-0">
                     {String(index + 1).padStart(2, "0")}
                   </span>
@@ -766,14 +766,14 @@ const ComparePage = () => {
           </div>
         )}
 
-        <div className={`rounded-lg border border-destructive/30 bg-card p-6 ${hideImprovedPolicy ? "md:col-span-2" : ""}`}>
+        <div className={`card-elevated p-6 border-t-2 border-t-destructive ${hideImprovedPolicy ? "md:col-span-2" : ""}`}>
           <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-destructive mb-4">
             <AlertTriangle className="h-3.5 w-3.5" />
             Baseline Drawbacks
           </p>
-          <ol className="space-y-2.5 text-sm text-foreground leading-relaxed">
+          <ol className="divide-y divide-border/60 text-sm text-foreground leading-relaxed">
             {originalPolicyCons.map((item, index) => (
-              <li key={`${index}-${item.slice(0, 20)}`} className="flex gap-2.5">
+              <li key={`${index}-${item.slice(0, 20)}`} className="flex gap-3 py-2.5 first:pt-0 last:pb-0">
                 <span className="metric-value text-xs font-semibold text-destructive mt-0.5 shrink-0">
                   {String(index + 1).padStart(2, "0")}
                 </span>
@@ -786,7 +786,7 @@ const ComparePage = () => {
 
       {/* Charts */}
       {!hideImprovedPolicy && (
-        <div className="rounded-lg border border-border bg-card p-6">
+        <div className="card-elevated p-6">
           <div className="mb-6 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <p className="section-eyebrow">Metric Comparison Charts</p>
             <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
@@ -842,7 +842,7 @@ const ComparePage = () => {
       )}
 
       {/* 7-Section Diff */}
-      <div className="rounded-lg border border-border bg-card p-6">
+      <div className="card-elevated p-6">
         <div className="mb-5 flex items-center justify-between gap-2">
           <p className="section-eyebrow">Structured Section Diff</p>
           {sectionDiffLoading && (

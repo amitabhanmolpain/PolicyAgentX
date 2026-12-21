@@ -5,16 +5,20 @@ import {
   AffectedGroupItem,
 } from "@/lib/api";
 import {
-  AlertTriangle,
   TrendingUp,
   TrendingDown,
   FileText,
   Users,
-  ChartLine,
+  BarChart3,
   Milestone,
   Globe,
   ShieldAlert,
   Sparkles,
+  Building2,
+  CalendarClock,
+  UsersRound,
+  ArrowUpRight,
+  ArrowDownRight,
 } from "lucide-react";
 
 interface Props {
@@ -75,12 +79,23 @@ const DEFAULT_CARDS: FrontendCardsPayload = {
   },
 };
 
-function confidenceBadge(score?: number) {
-  const safe = typeof score === "number" ? score : 0;
+function ConfidenceMeter({ score }: { score?: number }) {
+  const safe = Math.max(0, Math.min(100, typeof score === "number" ? Math.round(score) : 0));
+  const tone =
+    safe >= 75 ? "bg-success" : safe >= 50 ? "bg-accent" : "bg-warning";
+
   return (
-    <span className="status-badge-info metric-value">
-      {safe}% conf.
-    </span>
+    <div
+      className="flex items-center gap-2 shrink-0"
+      title={`Model confidence: ${safe}%`}
+    >
+      <div className="hidden sm:block h-1 w-10 overflow-hidden rounded-full bg-secondary">
+        <div className={`h-full rounded-full ${tone}`} style={{ width: `${safe}%` }} />
+      </div>
+      <span className="metric-value text-[11px] font-medium text-muted-foreground">
+        {safe}%
+      </span>
+    </div>
   );
 }
 
@@ -90,25 +105,42 @@ function parsePercent(value?: string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function riskColor(score: number): string {
-  if (score > 7) return "text-destructive";
-  if (score >= 4) return "text-warning";
-  return "text-success";
+function riskMeta(score: number): { label: string; textClass: string; badgeClass: string; barClass: string } {
+  if (score > 7) {
+    return {
+      label: "High risk",
+      textClass: "text-destructive",
+      badgeClass: "status-badge-negative",
+      barClass: "bg-destructive",
+    };
+  }
+  if (score >= 4) {
+    return {
+      label: "Moderate risk",
+      textClass: "text-warning",
+      badgeClass: "status-badge-warning",
+      barClass: "bg-warning",
+    };
+  }
+  return {
+    label: "Low risk",
+    textClass: "text-success",
+    badgeClass: "status-badge-positive",
+    barClass: "bg-success",
+  };
 }
 
-function statusBadgeClass(status?: string): string {
-  if ((status || "").toUpperCase().includes("BENEFITED")) return "status-badge-positive";
-  return "status-badge-negative";
-}
-
-function progressClass(value: string | undefined): string {
+function inflationLevel(value?: string): 1 | 2 | 3 {
   const v = (value || "").toLowerCase();
-  if (v.includes("high")) return "bg-destructive";
-  if (v.includes("medium")) return "bg-warning";
-  return "bg-success";
+  if (v.includes("high")) return 3;
+  if (v.includes("medium") || v.includes("mod")) return 2;
+  return 1;
 }
 
-function parseFinancialImpact(estimate: string | undefined): { type: "PROFIT" | "COST" | "LOSS" | "NEUTRAL"; amount: string } {
+function parseFinancialImpact(estimate: string | undefined): {
+  type: "PROFIT" | "COST" | "LOSS" | "NEUTRAL";
+  amount: string;
+} {
   const text = (estimate || "").toUpperCase();
   const cleanAmount = text
     .replace(/\b(PROFIT|GENERATE|GAIN)\b/i, "")
@@ -116,24 +148,20 @@ function parseFinancialImpact(estimate: string | undefined): { type: "PROFIT" | 
     .replace(/\s+/g, " ")
     .trim();
 
-  if (text.includes("PROFIT")) return { type: "PROFIT", amount: cleanAmount };
+  if (text.includes("PROFIT") || text.includes("GENERATE") || text.includes("GAIN")) {
+    return { type: "PROFIT", amount: cleanAmount };
+  }
   if (text.includes("LOSS")) return { type: "LOSS", amount: cleanAmount };
   if (text.includes("COST") || text.includes("SPEND")) return { type: "COST", amount: cleanAmount };
-  if (text.includes("GENERATE") || text.includes("GAIN")) return { type: "PROFIT", amount: cleanAmount };
   return { type: "NEUTRAL", amount: estimate || "N/A" };
-}
-
-function financialColor(type: "PROFIT" | "COST" | "LOSS" | "NEUTRAL"): string {
-  if (type === "PROFIT") return "text-success";
-  if (type === "COST" || type === "LOSS") return "text-warning";
-  return "text-muted-foreground";
 }
 
 function loadingSkeleton() {
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {Array.from({ length: 6 }).map((_, idx) => (
-        <div key={idx} className="h-44 rounded-lg border border-border bg-surface-subtle animate-pulse" />
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="lg:col-span-2 h-40 rounded-xl border border-border bg-card animate-pulse" />
+      {Array.from({ length: 4 }).map((_, idx) => (
+        <div key={idx} className="h-56 rounded-xl border border-border bg-card animate-pulse" />
       ))}
     </div>
   );
@@ -173,13 +201,13 @@ function inferPopulationEstimate(policyText: string, groupName?: string): string
   if (/(immigrant|migrant)/.test(text)) return "About 50 lakh to 1 crore people";
   if (/(women|child)/.test(text)) return "About 60 crore people";
 
-  return "Estimated in crores/lakhs based on policy scope";
+  return "Estimated by policy scope";
 }
 
 function polishSummary(text: string | undefined, policyText: string | undefined): string {
   const raw = (text || "").trim();
   if (!raw) {
-    return `This policy is about: ${(policyText || "a government policy").slice(0, 150)}.`;
+    return `This policy covers: ${(policyText || "a government policy").slice(0, 150)}.`;
   }
 
   const cleaned = raw
@@ -200,24 +228,24 @@ function inferMinistry(policyText: string): string {
   if (/(tax|gst|duty|levy|revenue|budget)/.test(text)) return "Ministry of Finance";
   if (/(health|hospital|medicine|covid|vaccine)/.test(text)) return "Ministry of Health";
   if (/(education|school|student|skill|exam|college)/.test(text)) return "Ministry of Education";
-  if (/(job|employment|labour|wage|reservation|quota)/.test(text)) return "Labour Ministry";
-  if (/(road|highway|transport|vehicle)/.test(text)) return "Ministry of Transport";
-  if (/(energy|coal|power|electricity)/.test(text)) return "Ministry of Energy";
-  return "State / Central Ministry";
+  if (/(job|employment|labour|wage|reservation|quota)/.test(text)) return "Ministry of Labour";
+  if (/(road|highway|transport|vehicle)/.test(text)) return "Ministry of Road Transport";
+  if (/(energy|coal|power|electricity)/.test(text)) return "Ministry of Power";
+  return "Relevant Central / State Ministry";
 }
 
 function inferTimeline(policyText: string): string {
   const text = (policyText || "").toLowerCase();
-  if (/(pilot|phase|phased|rollout)/.test(text)) return "Pilot in 6 months, then expand slowly";
-  if (/(immediate|urgent|emergency)/.test(text)) return "Start quickly, check progress at 3 and 12 months";
-  return "Gradual rollout with checks every few months";
+  if (/(pilot|phase|phased|rollout)/.test(text)) return "6-month pilot, then phased expansion";
+  if (/(immediate|urgent|emergency)/.test(text)) return "Rapid rollout; reviews at 3 & 12 months";
+  return "Gradual rollout with periodic reviews";
 }
 
 function normalizeStatus(status: string | undefined, reason: string | undefined): "BENEFITED" | "OPPRESSED" {
   const s = (status || "").toUpperCase();
   const r = (reason || "").toLowerCase();
   if (s.includes("BENEFIT")) return "BENEFITED";
-  if (s.includes("OPPRESS") || s.includes("HARM") || s.includes("SUFFER")) return "OPPRESSED";
+  if (s.includes("OPPRESS") || s.includes("HARM") || s.includes("SUFFER") || s.includes("NEGAT")) return "OPPRESSED";
   if (/(gain|benefit|support|improv|access)/.test(r)) return "BENEFITED";
   return "OPPRESSED";
 }
@@ -239,7 +267,13 @@ function inferAffectedGroups(policyText: string, existing: AffectedGroupItem[]):
     return cleanedExisting.slice(0, 8);
   }
 
-  const add = (group_name: string, status: string, reason: string, population_impact_percent: string, estimated_population_count?: string) => {
+  const add = (
+    group_name: string,
+    status: string,
+    reason: string,
+    population_impact_percent: string,
+    estimated_population_count?: string
+  ) => {
     groups.push({
       group_name,
       status: normalizeStatus(status, reason),
@@ -251,30 +285,29 @@ function inferAffectedGroups(policyText: string, existing: AffectedGroupItem[]):
 
   if (/(farm|agri|kisan|rural)/.test(text)) {
     add("Farmers", "BENEFITED", "Directly helped by farm policy.", "20-35%", "About 8-10 crore people");
-    add("City People", "OPPRESSED", "Prices may go up if farm costs increase.", "10-18%", "About 45-60 crore people");
+    add("Urban Consumers", "OPPRESSED", "Prices may rise if farm input costs increase.", "10-18%", "About 45-60 crore people");
   }
 
   if (/(reservation|quota|jobs|employment|recruitment)/.test(text)) {
-    add("Reserved Groups", "BENEFITED", "Get more job chances.", "8-20%", "About 25-35 crore people");
-    add("General Category", "OPPRESSED", "Face more competition.", "12-25%", "About 50-65 crore people");
-    add("Job Seekers", "BENEFITED", "More jobs available.", "10-15%", "About 30-40 crore people");
+    add("Reserved Groups", "BENEFITED", "Expanded access to employment opportunities.", "8-20%", "About 25-35 crore people");
+    add("General Category", "OPPRESSED", "Faces tighter seat or job competition.", "12-25%", "About 50-65 crore people");
+    add("Job Seekers", "BENEFITED", "Broader formal hiring pipeline.", "10-15%", "About 30-40 crore people");
   }
 
   if (/(tax|gst|levy|duty|revenue)/.test(text)) {
-    add("Middle Class", "OPPRESSED", "Pay more taxes or fees.", "25-40%", "About 12-25 crore people");
-    add("Poor People", "BENEFITED", "Money may go to help them.", "20-35%", "About 35-50 crore people");
-    add("Rich People", "OPPRESSED", "Pay more to government.", "2-5%", "About 1-3 crore people");
+    add("Middle Class", "OPPRESSED", "Higher indirect or direct tax burden.", "25-40%", "About 12-25 crore people");
+    add("Low-Income Households", "BENEFITED", "Tax revenue may fund targeted welfare.", "20-35%", "About 35-50 crore people");
+    add("High Earners", "OPPRESSED", "Higher contribution to public revenue.", "2-5%", "About 1-3 crore people");
   }
 
   if (/(women|child|minorit|sc|st|obc)/.test(text)) {
-    add("Women / Children / Minorities", "BENEFITED", "Policy is designed to help them.", "15-45%", "About 60-70 crore people");
+    add("Women / Children / Minorities", "BENEFITED", "Directly targeted for support.", "15-45%", "About 60-70 crore people");
   }
 
   if (groups.length === 0) {
-    add("Poor & Lower-Middle Class", "BENEFITED", "Usually benefit from new policies.", "15-30%", "About 40-55 crore people");
-    add("Middle Class", "OPPRESSED", "May face extra costs or changes.", "10-20%", "About 12-25 crore people");
-    add("Workers", "BENEFITED", "Jobs and services improve.", "8-16%", "About 25-35 crore people");
-    add("Farmers", "BENEFITED", "Rural areas usually benefit.", "20-35%", "About 8-10 crore people");
+    add("Low & Lower-Middle Income", "BENEFITED", "Primary recipients of welfare spending.", "15-30%", "About 40-55 crore people");
+    add("Middle Class", "OPPRESSED", "May absorb incremental fiscal costs.", "10-20%", "About 12-25 crore people");
+    add("Formal & Informal Workers", "BENEFITED", "Improved job market and services.", "8-16%", "About 25-35 crore people");
   }
 
   return [...cleanedExisting, ...groups]
@@ -300,30 +333,41 @@ function toStringArray(value: unknown): string[] {
   return [];
 }
 
-function SectionCard({
+function ReportCard({
   icon: Icon,
   title,
+  subtitle,
   score,
   className = "",
   children,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   title: string;
+  subtitle?: string;
   score?: number;
   className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className={`rounded-lg border border-border bg-card p-5 flex flex-col ${className}`}>
-      <div className="mb-4 flex items-center justify-between gap-2 border-b border-border pb-3">
-        <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-foreground">
-          <Icon className="h-3.5 w-3.5 text-muted-foreground" />
-          {title}
-        </p>
-        {confidenceBadge(score)}
-      </div>
-      {children}
-    </div>
+    <article className={`card-elevated flex flex-col overflow-hidden ${className}`}>
+      <header className="flex items-start justify-between gap-4 px-6 pt-5 pb-4">
+        <div className="flex items-start gap-3 min-w-0">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-foreground/80">
+            <Icon className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-[15px] font-semibold tracking-tight text-foreground leading-snug">
+              {title}
+            </h3>
+            {subtitle && (
+              <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
+            )}
+          </div>
+        </div>
+        <ConfidenceMeter score={score} />
+      </header>
+      <div className="flex-1 px-6 pb-6">{children}</div>
+    </article>
   );
 }
 
@@ -344,7 +388,7 @@ export default function SimulateResult({ results, loading = false }: Props) {
       timers.push(
         setTimeout(() => {
           setVisibleSections(index);
-        }, index * 100)
+        }, index * 80)
       );
     }
 
@@ -380,7 +424,8 @@ export default function SimulateResult({ results, loading = false }: Props) {
   };
 
   const gdpNum = parsePercent(cards.economic_impact?.gdp_impact_percent);
-  const protestScore = Math.max(1, Math.min(10, Number(cards.protest_risk?.risk_score_1_to_10 || 5)));
+  const protestScore = Math.max(1, Math.min(10, Math.round(Number(cards.protest_risk?.risk_score_1_to_10 || 5))));
+  const risk = riskMeta(protestScore);
   const summaryText = polishSummary(cards.policy_summary?.simple_meaning, results?.policy_text);
   const totalPeopleImpacted = cleanText(
     cards.policy_summary?.total_people_impacted_india,
@@ -389,298 +434,442 @@ export default function SimulateResult({ results, loading = false }: Props) {
   const affectedRows = inferAffectedGroups(results?.policy_text || "", cards.affected_groups?.groups || []);
   const ministry = cleanText(cards.policy_summary?.issuing_ministry, inferMinistry(results?.policy_text || ""));
   const timelineSummary = cleanText(cards.policy_summary?.implementation_timeline, inferTimeline(results?.policy_text || ""));
-  const fdiImpact = cleanText(cards.global_impact?.fdi_impact, "Moderate impact, depends on implementation confidence");
-  const tradeImpact = cleanText(cards.global_impact?.trade_balance_impact, "Limited short-term impact; sector-specific in medium term");
-  const globalPosition = cleanText(cards.global_impact?.india_global_position, "Potential incremental improvement with disciplined rollout");
-  const compareGlobal = cleanText(cards.global_impact?.comparison_usa_china_eu, "Comparable to mixed global policy outcomes; execution quality is decisive");
-  const imfReaction = cleanText(cards.global_impact?.world_bank_imf_reaction, "Likely positive if fiscal sustainability and transparency are maintained");
+  const infLevel = inflationLevel(cards.economic_impact?.inflation_risk);
+
+  const fdiImpact = cleanText(cards.global_impact?.fdi_impact, "Moderate impact, depends on execution confidence");
+  const tradeImpact = cleanText(cards.global_impact?.trade_balance_impact, "Limited short-term effect; sector-specific over time");
+  const globalPosition = cleanText(cards.global_impact?.india_global_position, "Incremental improvement with disciplined rollout");
+  const compareGlobal = cleanText(cards.global_impact?.comparison_usa_china_eu, "Comparable to mixed international policy outcomes");
+  const imfReaction = cleanText(cards.global_impact?.world_bank_imf_reaction, "Constructive if fiscal sustainability is maintained");
   const compScore = cleanText(cards.global_impact?.competitiveness_score_change, "+0.2 to +0.8 (scenario range)");
+
   const protestGroups = toStringArray(cards.protest_risk?.likely_protesting_groups);
   const protestCities = toStringArray(cards.protest_risk?.high_risk_states_cities);
   const protestCases = toStringArray(cards.protest_risk?.historical_similar_protests);
 
+  const timelineItems = [
+    { label: "Year 1", item: cards.timeline?.year_1 },
+    { label: "Year 2–3", item: cards.timeline?.year_2_3 },
+    { label: "Year 5", item: cards.timeline?.year_5 },
+    { label: "Year 10", item: cards.timeline?.year_10 },
+  ];
+
   const sections = [
     {
       id: "policy_summary",
+      span: "lg:col-span-2",
       visible: visibleSections >= 1,
       node: (
-        <SectionCard
+        <ReportCard
           icon={FileText}
           title="Policy Summary"
+          subtitle="Executive overview and scope"
           score={cards.policy_summary?.confidence_score}
         >
-          <p className="text-sm leading-relaxed text-foreground">{summaryText}</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <span className="status-badge-info">{totalPeopleImpacted}</span>
-            <span className="status-badge-neutral">{ministry}</span>
-            <span className="status-badge-neutral">{timelineSummary}</span>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.5fr_1fr] lg:items-start border-t border-border/70 pt-4">
+            <p className="text-[15px] leading-relaxed text-foreground/95">
+              {summaryText}
+            </p>
+            <div className="space-y-3 border-t border-border/70 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+              <div className="flex items-start gap-2.5">
+                <UsersRound className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <div className="min-w-0">
+                  <p className="text-[11px] text-muted-foreground">Estimated reach</p>
+                  <p className="text-xs font-medium text-foreground">{totalPeopleImpacted}</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <div className="min-w-0">
+                  <p className="text-[11px] text-muted-foreground">Issuing authority</p>
+                  <p className="text-xs font-medium text-foreground">{ministry}</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-2.5">
+                <CalendarClock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <div className="min-w-0">
+                  <p className="text-[11px] text-muted-foreground">Rollout timeline</p>
+                  <p className="text-xs font-medium text-foreground">{timelineSummary}</p>
+                </div>
+              </div>
+            </div>
           </div>
-        </SectionCard>
+        </ReportCard>
+      ),
+    },
+    {
+      id: "economic_impact",
+      span: "",
+      visible: visibleSections >= 2,
+      node: (
+        <ReportCard
+          icon={BarChart3}
+          title="Economic Impact"
+          subtitle="Macroeconomic & fiscal outlook"
+          score={cards.economic_impact?.confidence_score}
+        >
+          {/* Headline KPI split */}
+          <div className="grid grid-cols-2 border-y border-border/70 divide-x divide-border/70 mb-4 -mx-6 px-0">
+            <div className="px-6 py-4">
+              <p className="text-[11px] font-medium text-muted-foreground">GDP change</p>
+              <p
+                className={`metric-value mt-1 flex items-center gap-1.5 text-xl font-semibold ${
+                  gdpNum >= 0 ? "text-success" : "text-destructive"
+                }`}
+              >
+                {gdpNum >= 0 ? (
+                  <TrendingUp className="h-4 w-4 shrink-0" />
+                ) : (
+                  <TrendingDown className="h-4 w-4 shrink-0" />
+                )}
+                <span className="truncate">{cards.economic_impact?.gdp_impact_percent}</span>
+              </p>
+            </div>
+            <div className="px-6 py-4">
+              <p className="text-[11px] font-medium text-muted-foreground">Est. revenue</p>
+              <p className="metric-value mt-1 text-xl font-semibold text-foreground truncate">
+                {cards.economic_impact?.revenue_generated_inr_crores}
+              </p>
+            </div>
+          </div>
+
+          <dl className="divide-y divide-border/60 text-xs">
+            <div className="flex items-start justify-between gap-4 py-2.5">
+              <dt className="text-muted-foreground shrink-0">Employment</dt>
+              <dd className="text-right font-medium text-foreground">{cards.economic_impact?.employment_impact_jobs}</dd>
+            </div>
+            <div className="flex items-start justify-between gap-4 py-2.5">
+              <dt className="text-muted-foreground shrink-0">Required spend</dt>
+              <dd className="text-right font-medium text-foreground">{cleanText(cards.economic_impact?.required_public_spend_inr, "Not estimated")}</dd>
+            </div>
+            <div className="flex items-start justify-between gap-4 py-2.5">
+              <dt className="text-muted-foreground shrink-0">Tax collection</dt>
+              <dd className="text-right text-foreground">{cards.economic_impact?.tax_collection_impact}</dd>
+            </div>
+            <div className="flex items-start justify-between gap-4 py-2.5">
+              <dt className="text-muted-foreground shrink-0">Fiscal deficit</dt>
+              <dd className="text-right text-foreground">{cards.economic_impact?.fiscal_deficit_impact}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-4 pt-2.5">
+              <dt className="text-muted-foreground shrink-0">Inflation risk</dt>
+              <dd className="flex items-center gap-2.5">
+                <span className="font-medium text-foreground">{cards.economic_impact?.inflation_risk}</span>
+                <span className="flex gap-1" aria-hidden="true">
+                  {[1, 2, 3].map((step) => (
+                    <span
+                      key={step}
+                      className={`h-1.5 w-4 rounded-full ${
+                        step <= infLevel
+                          ? infLevel === 3
+                            ? "bg-destructive"
+                            : infLevel === 2
+                              ? "bg-warning"
+                              : "bg-success"
+                          : "bg-secondary"
+                      }`}
+                    />
+                  ))}
+                </span>
+              </dd>
+            </div>
+          </dl>
+        </ReportCard>
       ),
     },
     {
       id: "affected_groups",
-      visible: visibleSections >= 2,
+      span: "",
+      visible: visibleSections >= 3,
       node: (
-        <SectionCard
+        <ReportCard
           icon={Users}
           title="Affected Groups"
+          subtitle="Cohorts winning or bearing cost"
           score={cards.affected_groups?.confidence_score}
         >
-          <p className="mb-3 text-xs text-muted-foreground">
-            Primary cohorts impacted under baseline assumptions.
-          </p>
-          <div className="space-y-2">
+          <div className="divide-y divide-border/70 border-t border-border/70">
             {affectedRows.map((item: AffectedGroupItem, idx: number) => {
               const normalized = normalizeStatus(item.status, item.reason);
+              const isBenefited = normalized === "BENEFITED";
               return (
                 <div
                   key={`${item.group_name || "group"}-${idx}`}
-                  className="rounded-md border border-border bg-surface-subtle p-3"
+                  className="py-3 first:pt-3.5 last:pb-0"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-foreground">{item.group_name}</span>
-                    <span className="metric-value text-[11px] text-muted-foreground">
-                      {item.population_impact_percent}
-                    </span>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          isBenefited ? "bg-success" : "bg-destructive"
+                        }`}
+                      />
+                      <span className="text-sm font-medium text-foreground truncate">
+                        {item.group_name}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="metric-value text-xs text-muted-foreground">
+                        {item.population_impact_percent}
+                      </span>
+                      <span className={isBenefited ? "status-badge-positive" : "status-badge-negative"}>
+                        {isBenefited ? "Benefited" : "Impacted"}
+                      </span>
+                    </div>
                   </div>
-                  <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                    <span className={statusBadgeClass(normalized)}>{normalized}</span>
-                    <span className="text-[11px] text-muted-foreground">
-                      {cleanText(item.estimated_population_count, inferPopulationEstimate(results?.policy_text || "", item.group_name))}
-                    </span>
-                  </div>
-                  <p className="mt-1.5 text-xs text-muted-foreground leading-snug">
+                  <p className="mt-1 pl-4 text-xs leading-relaxed text-muted-foreground">
                     {cleanText(item.reason, "Impact depends on execution quality.")}
+                    <span className="mx-1.5 text-border">·</span>
+                    <span className="text-muted-foreground/80">
+                      {cleanText(
+                        item.estimated_population_count,
+                        inferPopulationEstimate(results?.policy_text || "", item.group_name)
+                      )}
+                    </span>
                   </p>
                 </div>
               );
             })}
           </div>
-        </SectionCard>
-      ),
-    },
-    {
-      id: "economic_impact",
-      visible: visibleSections >= 3,
-      node: (
-        <SectionCard
-          icon={ChartLine}
-          title="Economic Impact"
-          score={cards.economic_impact?.confidence_score}
-        >
-          <div className="mb-4 grid grid-cols-2 gap-3">
-            <div className="rounded-md border border-border bg-surface-subtle p-3">
-              <p className="text-[11px] font-medium text-muted-foreground">GDP Change</p>
-              <p className={`metric-value mt-1 flex items-center gap-1 text-lg font-semibold ${gdpNum >= 0 ? "text-success" : "text-destructive"}`}>
-                {gdpNum >= 0 ? <TrendingUp className="h-4 w-4 shrink-0" /> : <TrendingDown className="h-4 w-4 shrink-0" />}
-                <span>{cards.economic_impact?.gdp_impact_percent}</span>
-              </p>
-            </div>
-            <div className="rounded-md border border-border bg-surface-subtle p-3">
-              <p className="text-[11px] font-medium text-muted-foreground">Revenue Generated</p>
-              <p className="metric-value mt-1 text-lg font-semibold text-foreground">
-                {cards.economic_impact?.revenue_generated_inr_crores}
-              </p>
-            </div>
-          </div>
-          <dl className="space-y-2.5 text-xs">
-            <div className="flex justify-between gap-4 border-b border-border/60 pb-2">
-              <dt className="text-muted-foreground shrink-0">Jobs</dt>
-              <dd className="text-right text-foreground">{cards.economic_impact?.employment_impact_jobs}</dd>
-            </div>
-            <div className="flex justify-between gap-4 border-b border-border/60 pb-2">
-              <dt className="text-muted-foreground shrink-0">Required Spend</dt>
-              <dd className="text-right text-foreground">{cleanText(cards.economic_impact?.required_public_spend_inr, "Not estimated")}</dd>
-            </div>
-            <div className="flex justify-between gap-4 border-b border-border/60 pb-2">
-              <dt className="text-muted-foreground shrink-0">Tax Impact</dt>
-              <dd className="text-right text-foreground">{cards.economic_impact?.tax_collection_impact}</dd>
-            </div>
-            <div className="flex justify-between gap-4 border-b border-border/60 pb-2">
-              <dt className="text-muted-foreground shrink-0">Fiscal Balance</dt>
-              <dd className="text-right text-foreground">{cards.economic_impact?.fiscal_deficit_impact}</dd>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <dt className="text-muted-foreground shrink-0">Inflation Risk</dt>
-              <dd className="flex items-center gap-2 text-foreground">
-                <span>{cards.economic_impact?.inflation_risk}</span>
-                <span className={`inline-block h-2 w-12 rounded-sm ${progressClass(cards.economic_impact?.inflation_risk)}`} />
-              </dd>
-            </div>
-          </dl>
-        </SectionCard>
+        </ReportCard>
       ),
     },
     {
       id: "timeline",
+      span: "",
       visible: visibleSections >= 4,
       node: (
-        <SectionCard
+        <ReportCard
           icon={Milestone}
           title="Horizon & Fiscal Estimate"
+          subtitle="Projected rollout phases"
           score={cards.timeline?.confidence_score}
         >
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            {[
-              { label: "Year 1", item: cards.timeline?.year_1 },
-              { label: "Year 2–3", item: cards.timeline?.year_2_3 },
-              { label: "Year 5", item: cards.timeline?.year_5 },
-              { label: "Year 10", item: cards.timeline?.year_10 },
-            ].map(({ label, item }) => {
-              const financial = parseFinancialImpact(item?.inr_crore_estimate);
-              const moneyType =
-                financial.type === "NEUTRAL"
-                  ? label === "Year 1" || label === "Year 2–3"
-                    ? "COST"
-                    : "PROFIT"
-                  : financial.type;
-              const moneyAmount =
-                financial.amount ||
-                (label === "Year 1" || label === "Year 2–3" ? "Spend amount not set" : "Gain amount not set");
-              return (
-                <div key={label} className="rounded-md border border-border bg-surface-subtle p-3 flex flex-col justify-between">
-                  <div>
-                    <p className="text-xs font-semibold text-foreground">{label}</p>
-                    <p className="mt-1 text-muted-foreground leading-snug">{item?.immediate_effect}</p>
-                    <p className="mt-1 text-[11px] text-muted-foreground/80">Adoption: {item?.adoption_or_growth}</p>
-                  </div>
-                  <div className="mt-3 border-t border-border/70 pt-2">
-                    <p className={`metric-value text-xs font-semibold ${financialColor(moneyType)}`}>
-                      {moneyType === "COST" ? "SPEND" : moneyType} · {moneyAmount}
+          <div className="relative border-t border-border/70 pt-4">
+            <div className="space-y-4">
+              {timelineItems.map(({ label, item }, idx) => {
+                const financial = parseFinancialImpact(item?.inr_crore_estimate);
+                const moneyType =
+                  financial.type === "NEUTRAL"
+                    ? idx <= 1
+                      ? "COST"
+                      : "PROFIT"
+                    : financial.type;
+                const isGain = moneyType === "PROFIT";
+                const moneyAmount =
+                  financial.amount || (idx <= 1 ? "Not specified" : "Not specified");
+
+                return (
+                  <div key={label} className="relative pl-6">
+                    {idx < timelineItems.length - 1 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-[5px] top-4 bottom-[-18px] w-px bg-border"
+                      />
+                    )}
+                    <span
+                      aria-hidden="true"
+                      className={`absolute left-0 top-1.5 h-[11px] w-[11px] rounded-full border-2 border-card ${
+                        isGain ? "bg-success" : "bg-warning"
+                      }`}
+                    />
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="text-xs font-semibold text-foreground">{label}</p>
+                      <span
+                        className={`inline-flex items-center gap-0.5 metric-value text-[11px] font-semibold ${
+                          isGain ? "text-success" : "text-warning"
+                        }`}
+                      >
+                        {isGain ? (
+                          <ArrowUpRight className="h-3 w-3" />
+                        ) : (
+                          <ArrowDownRight className="h-3 w-3" />
+                        )}
+                        {isGain ? "GAIN" : "SPEND"} {moneyAmount}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                      {item?.immediate_effect}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground/75">
+                      Adoption: {item?.adoption_or_growth}
                     </p>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </SectionCard>
-      ),
-    },
-    {
-      id: "global_impact",
-      visible: visibleSections >= 5,
-      node: (
-        <SectionCard
-          icon={Globe}
-          title="Global Standing"
-          score={cards.global_impact?.confidence_score}
-        >
-          <dl className="space-y-2.5 text-xs">
-            {[
-              { label: "FDI Outlook", value: fdiImpact },
-              { label: "Trade Balance", value: tradeImpact },
-              { label: "Global Position", value: globalPosition },
-              { label: "vs USA / China / EU", value: compareGlobal },
-              { label: "World Bank / IMF", value: imfReaction },
-              { label: "Competitiveness", value: compScore },
-            ].map((row) => (
-              <div key={row.label} className="grid grid-cols-[120px_1fr] gap-3 border-b border-border/60 pb-2 last:border-b-0 last:pb-0">
-                <dt className="text-muted-foreground">{row.label}</dt>
-                <dd className="text-foreground leading-snug">{row.value}</dd>
-              </div>
-            ))}
-          </dl>
-        </SectionCard>
+        </ReportCard>
       ),
     },
     {
       id: "protest_risk",
-      visible: visibleSections >= 6,
+      span: "",
+      visible: visibleSections >= 5,
       node: (
-        <SectionCard
+        <ReportCard
           icon={ShieldAlert}
           title="Protest Risk"
+          subtitle="Social friction & precedent scan"
           score={cards.protest_risk?.confidence_score}
         >
-          <div className="mb-4 flex items-center justify-between rounded-md border border-border bg-surface-subtle p-3.5">
-            <div className="flex items-baseline gap-1.5">
-              <span className={`metric-value text-3xl font-semibold ${riskColor(protestScore)}`}>{protestScore}</span>
-              <span className="metric-value text-xs text-muted-foreground">/ 10</span>
+          <div className="border-t border-border/70 pt-4">
+            <div className="flex items-end justify-between gap-4 mb-3">
+              <div className="flex items-baseline gap-1.5">
+                <span className={`metric-value text-4xl font-semibold leading-none ${risk.textClass}`}>
+                  {protestScore}
+                </span>
+                <span className="metric-value text-sm text-muted-foreground">/ 10</span>
+              </div>
+              <span className={risk.badgeClass}>{risk.label}</span>
             </div>
-            <div className="flex items-center gap-2">
-              <AlertTriangle className={`h-4 w-4 ${riskColor(protestScore)}`} />
-              <span className={`text-xs font-medium ${riskColor(protestScore)}`}>
-                {protestScore > 7 ? "High Risk" : protestScore >= 4 ? "Moderate Risk" : "Low Risk"}
-              </span>
-            </div>
-          </div>
 
-          <div className="mb-4 h-1.5 w-full overflow-hidden rounded-sm bg-secondary">
-            <div
-              className={`h-full transition-all duration-300 ${
-                protestScore > 7 ? "bg-destructive" : protestScore >= 4 ? "bg-warning" : "bg-success"
-              }`}
-              style={{ width: `${protestScore * 10}%` }}
-            />
-          </div>
+            {/* 10-step discrete gauge */}
+            <div className="grid grid-cols-10 gap-1 mb-5" role="img" aria-label={`Protest risk ${protestScore} out of 10`}>
+              {Array.from({ length: 10 }).map((_, i) => {
+                const filled = i < protestScore;
+                const segColor =
+                  i >= 7 ? "bg-destructive" : i >= 3 ? "bg-warning" : "bg-success";
+                return (
+                  <span
+                    key={i}
+                    className={`h-2 rounded-[2px] transition-colors ${
+                      filled ? segColor : "bg-secondary"
+                    }`}
+                  />
+                );
+              })}
+            </div>
 
-          <dl className="space-y-2.5 text-xs">
-            <div>
-              <dt className="text-muted-foreground mb-0.5">At-risk groups</dt>
-              <dd className="text-foreground leading-snug">
-                {protestGroups.length ? protestGroups.join(", ") : "Likely opposition and implementation-affected segments"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground mb-0.5">Hotspot states / cities</dt>
-              <dd className="text-foreground leading-snug">
-                {protestCities.length ? protestCities.join(", ") : "Major urban centers and politically sensitive districts"}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-muted-foreground mb-0.5">Historical precedents</dt>
-              <dd className="text-foreground leading-snug">
-                {protestCases.length ? protestCases.join(" · ") : "Farmer protests, quota movements, and subsidy transition protests"}
-              </dd>
-            </div>
-          </dl>
-        </SectionCard>
+            <dl className="divide-y divide-border/60 text-xs">
+              <div className="py-2.5">
+                <dt className="text-[11px] font-medium text-muted-foreground mb-1">
+                  At-risk groups
+                </dt>
+                <dd className="text-foreground leading-relaxed">
+                  {protestGroups.length
+                    ? protestGroups.join(", ")
+                    : "Likely opposition and affected cohorts"}
+                </dd>
+              </div>
+              <div className="py-2.5">
+                <dt className="text-[11px] font-medium text-muted-foreground mb-1">
+                  Hotspot regions
+                </dt>
+                <dd className="text-foreground leading-relaxed">
+                  {protestCities.length
+                    ? protestCities.join(", ")
+                    : "Major urban centers and sensitive districts"}
+                </dd>
+              </div>
+              <div className="pt-2.5">
+                <dt className="text-[11px] font-medium text-muted-foreground mb-1">
+                  Historical precedents
+                </dt>
+                <dd className="text-muted-foreground leading-relaxed">
+                  {protestCases.length
+                    ? protestCases.join(" · ")
+                    : "Farmer protests, quota movements, and subsidy transitions"}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </ReportCard>
+      ),
+    },
+    {
+      id: "global_impact",
+      span: "lg:col-span-2",
+      visible: visibleSections >= 6,
+      node: (
+        <ReportCard
+          icon={Globe}
+          title="Global Standing"
+          subtitle="International perception & competitiveness"
+          score={cards.global_impact?.confidence_score}
+        >
+          <div className="grid grid-cols-1 gap-x-8 gap-y-4 border-t border-border/70 pt-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              { label: "FDI outlook", value: fdiImpact },
+              { label: "Trade balance", value: tradeImpact },
+              { label: "Global position", value: globalPosition },
+              { label: "vs USA / China / EU", value: compareGlobal },
+              { label: "World Bank / IMF", value: imfReaction },
+              { label: "Competitiveness", value: compScore, highlight: true },
+            ].map((row) => (
+              <div key={row.label} className="space-y-1">
+                <p className="text-[11px] font-medium text-muted-foreground">{row.label}</p>
+                <p
+                  className={`text-xs leading-relaxed ${
+                    row.highlight ? "metric-value font-semibold text-accent" : "text-foreground"
+                  }`}
+                >
+                  {row.value}
+                </p>
+              </div>
+            ))}
+          </div>
+        </ReportCard>
       ),
     },
     {
       id: "improvements",
+      span: "lg:col-span-2",
       visible: visibleSections >= 7,
       node: (
-        <SectionCard
+        <ReportCard
           icon={Sparkles}
-          title="Policy Improvements"
+          title="Recommended Improvements"
+          subtitle="Actionable revisions to reduce risk and improve outcomes"
           score={cards.improvements?.confidence_score}
-          className="lg:col-span-2"
         >
-          <div className="mb-4 grid grid-cols-1 md:grid-cols-3 gap-3">
-            {(cards.improvements?.three_bold_improvements || []).slice(0, 3).map((item, idx) => (
-              <div
-                key={idx}
-                className="rounded-md border border-success/30 bg-success-subtle p-3.5 text-xs leading-relaxed text-foreground"
-              >
-                <span className="metric-value mr-1.5 font-semibold text-success">0{idx + 1}.</span>
-                {item}
+          <div className="border-t border-border/70 pt-4 space-y-5">
+            {(cards.improvements?.three_bold_improvements || []).length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                {(cards.improvements?.three_bold_improvements || []).slice(0, 3).map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="border-l-2 border-success pl-4 py-0.5 space-y-1"
+                  >
+                    <p className="metric-value text-[11px] font-semibold text-success">
+                      Option 0{idx + 1}
+                    </p>
+                    <p className="text-xs leading-relaxed text-foreground">{item}</p>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-            <div className="rounded-md border border-border bg-surface-subtle p-3.5">
-              <p className="mb-1 text-[11px] font-medium text-muted-foreground">Modified Policy</p>
-              <p className="leading-relaxed text-foreground">{cards.improvements?.lower_protest_risk_modified_version}</p>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 border-t border-border/70 pt-4 text-xs">
+              <div>
+                <p className="text-[11px] font-medium text-muted-foreground mb-1">
+                  Lower-risk modified policy
+                </p>
+                <p className="leading-relaxed text-foreground">
+                  {cards.improvements?.lower_protest_risk_modified_version}
+                </p>
+              </div>
+              <div className="md:border-l md:border-border/70 md:pl-6">
+                <p className="text-[11px] font-medium text-muted-foreground mb-1">
+                  Phased rollout strategy
+                </p>
+                <p className="leading-relaxed text-foreground">
+                  {cards.improvements?.phased_rollout_recommendation}
+                </p>
+              </div>
             </div>
-            <div className="rounded-md border border-border bg-surface-subtle p-3.5">
-              <p className="mb-1 text-[11px] font-medium text-muted-foreground">Phased Rollout</p>
-              <p className="leading-relaxed text-foreground">{cards.improvements?.phased_rollout_recommendation}</p>
-            </div>
           </div>
-        </SectionCard>
+        </ReportCard>
       ),
     },
   ];
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
       {sections.map((section) =>
         section.visible ? (
           <div
             key={section.id}
-            className={section.id === "improvements" ? "lg:col-span-2 animate-fade-in-up" : "animate-fade-in-up"}
+            className={`${section.span} animate-fade-in-up`}
           >
             {section.node}
           </div>

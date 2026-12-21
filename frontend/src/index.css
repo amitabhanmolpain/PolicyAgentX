@@ -3,16 +3,16 @@
 @tailwind utilities;
 
 @layer base {
-  /* Dark theme (default — deep neutral graphite, calm contrast) */
+  /* Dark theme (default — deep neutral graphite, crisp surface hierarchy) */
   :root {
-    --background: 222 16% 7%;           /* #0F1115 */
+    --background: 222 18% 6%;           /* #0D0F13 */
     --foreground: 210 20% 94%;          /* #EDF0F4 */
 
-    --card: 222 14% 10%;                /* #16191F */
+    --card: 222 16% 10%;                /* #14171E */
     --card-foreground: 210 20% 94%;
 
-    --surface: 222 14% 12%;             /* #1B1F27 */
-    --surface-subtle: 222 14% 9%;       /* #13161B */
+    --surface: 222 15% 12%;             /* #191D26 */
+    --surface-subtle: 222 16% 8.5%;     /* #11141A */
 
     --popover: 222 14% 11%;
     --popover-foreground: 210 20% 94%;
@@ -45,9 +45,11 @@
     --info-foreground: 222 16% 7%;
     --info-subtle: 212 42% 14%;
 
-    --border: 222 12% 18%;              /* #282D37 */
+    --border: 222 13% 17%;              /* #262B35 */
     --input: 222 12% 20%;
     --ring: 212 72% 58%;
+
+    --card-shadow: 0 1px 0 0 hsl(0 0% 100% / 0.03) inset, 0 8px 24px -16px hsl(0 0% 0% / 0.65);
 
     /* Chart palette — clear, restrained, accessible */
     --chart-grid: 222 12% 16%;
@@ -74,15 +76,15 @@
     --sidebar-ring: 212 72% 58%;
   }
 
-  /* Light theme — warm editorial paper, crisp dark ink */
+  /* Light theme — warm paper canvas so white cards lift cleanly */
   .light {
-    --background: 40 20% 98%;           /* #FAFAF8 */
+    --background: 40 16% 96%;           /* #F6F5F2 */
     --foreground: 222 25% 11%;          /* #151922 */
 
     --card: 0 0% 100%;                  /* #FFFFFF */
     --card-foreground: 222 25% 11%;
 
-    --surface: 40 14% 96%;              /* #F6F5F2 */
+    --surface: 40 14% 98%;              /* #FBFBF9 */
     --surface-subtle: 40 12% 94%;       /* #F1F0EC */
 
     --popover: 0 0% 100%;
@@ -116,9 +118,11 @@
     --info-foreground: 0 0% 100%;
     --info-subtle: 214 60% 95%;
 
-    --border: 220 12% 86%;              /* #D8DBE0 */
+    --border: 220 13% 88%;              /* #DDE0E5 */
     --input: 220 12% 82%;
     --ring: 214 68% 36%;
+
+    --card-shadow: 0 1px 2px hsl(222 25% 11% / 0.04), 0 6px 18px -10px hsl(222 25% 11% / 0.08);
 
     --chart-grid: 220 12% 89%;
     --chart-axis: 220 9% 40%;
@@ -171,13 +175,19 @@
 }
 
 @layer components {
-  /* Clean architectural panel (replaces old glass/animated-card) */
+  /* Clean architectural panel with subtle theme-aware elevation */
   .panel {
-    @apply bg-card border border-border rounded-lg;
+    @apply bg-card border border-border rounded-xl;
+    box-shadow: var(--card-shadow);
+  }
+
+  .card-elevated {
+    @apply bg-card border border-border rounded-xl;
+    box-shadow: var(--card-shadow);
   }
 
   .panel-subtle {
-    @apply bg-surface-subtle border border-border rounded-md;
+    @apply bg-surface-subtle border border-border/80 rounded-lg;
   }
 
   /* Kept for compatibility with any remaining GlowCard callers */
@@ -217,7 +227,7 @@
   }
 
   .chart-canvas {
-    @apply rounded-md border border-border/70 bg-surface-subtle p-3;
+    @apply rounded-lg bg-surface-subtle/70 p-3 border border-border/60;
   }
 
   .status-badge-positive {

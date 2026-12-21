@@ -76,7 +76,7 @@ const HomePage = () => (
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, delay: 0.1, ease: "easeOut" }}
-        className="mt-16 overflow-hidden rounded-lg border border-border bg-card"
+        className="card-elevated mt-16 overflow-hidden"
       >
         <div className="grid grid-cols-2 divide-y divide-border md:grid-cols-4 md:divide-x md:divide-y-0">
           {metrics.map((m, idx) => (
@@ -115,7 +115,7 @@ const HomePage = () => (
             <Link
               key={item.to}
               to={item.to}
-              className="group flex flex-col justify-between rounded-lg border border-border bg-card p-6 transition-colors duration-150 hover:border-foreground/30 hover:bg-surface"
+              className="card-elevated group flex flex-col justify-between p-6 transition-all duration-150 hover:border-foreground/30 hover:bg-surface"
             >
               <div>
                 <div className="mb-4 flex h-9 w-9 items-center justify-center rounded-md border border-border bg-secondary text-foreground">
