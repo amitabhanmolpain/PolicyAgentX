@@ -446,6 +446,16 @@ export default function SimulateResult({ results, loading = false }: Props) {
   const protestGroups = toStringArray(cards.protest_risk?.likely_protesting_groups);
   const protestCities = toStringArray(cards.protest_risk?.high_risk_states_cities);
   const protestCases = toStringArray(cards.protest_risk?.historical_similar_protests);
+  const protestParams = Array.isArray(cards.protest_risk?.parameter_breakdown)
+    ? cards.protest_risk.parameter_breakdown
+    : [];
+  const protestTriggers = toStringArray(cards.protest_risk?.key_triggers);
+  const protestVerdict = cards.protest_risk?.verdict;
+  const protestProb =
+    typeof cards.protest_risk?.protest_probability === "number"
+      ? cards.protest_risk.protest_probability
+      : null;
+  const willProtest = cards.protest_risk?.will_protest_occur;
 
   const timelineItems = [
     { label: "Year 1", item: cards.timeline?.year_1 },
@@ -713,18 +723,33 @@ export default function SimulateResult({ results, loading = false }: Props) {
           score={cards.protest_risk?.confidence_score}
         >
           <div className="border-t border-border/70 pt-4">
-            <div className="flex items-end justify-between gap-4 mb-3">
-              <div className="flex items-baseline gap-1.5">
+            <div className="flex items-end justify-between gap-4 mb-2">
+              <div className="flex items-baseline gap-2">
                 <span className={`metric-value text-4xl font-semibold leading-none ${risk.textClass}`}>
                   {protestScore}
                 </span>
                 <span className="metric-value text-sm text-muted-foreground">/ 10</span>
+                {protestProb !== null && (
+                  <span className="metric-value text-xs text-muted-foreground ml-1">
+                    ({protestProb}% likelihood)
+                  </span>
+                )}
               </div>
-              <span className={risk.badgeClass}>{risk.label}</span>
+              <span className={risk.badgeClass}>
+                {willProtest === true
+                  ? "Protest Likely"
+                  : willProtest === false
+                    ? "Protest Unlikely"
+                    : risk.label}
+              </span>
             </div>
 
+            {protestVerdict && (
+              <p className="text-xs text-foreground/85 mb-3">{protestVerdict}</p>
+            )}
+
             {/* 10-step discrete gauge */}
-            <div className="grid grid-cols-10 gap-1 mb-5" role="img" aria-label={`Protest risk ${protestScore} out of 10`}>
+            <div className="grid grid-cols-10 gap-1 mb-4" role="img" aria-label={`Protest risk ${protestScore} out of 10`}>
               {Array.from({ length: 10 }).map((_, i) => {
                 const filled = i < protestScore;
                 const segColor =
@@ -740,7 +765,49 @@ export default function SimulateResult({ results, loading = false }: Props) {
               })}
             </div>
 
+            {/* Real 7-parameter breakdown */}
+            {protestParams.length > 0 && (
+              <div className="mb-4 space-y-2 border-t border-border/60 pt-3.5">
+                <p className="text-[11px] font-medium text-muted-foreground mb-2">
+                  Weighted parameter breakdown
+                </p>
+                {protestParams.map((p) => {
+                  const barTone =
+                    p.score >= 7 ? "bg-destructive" : p.score >= 4 ? "bg-warning" : "bg-success";
+                  return (
+                    <div key={p.key} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-foreground/90 truncate">
+                          {p.label}
+                          <span className="text-muted-foreground/70 ml-1">({p.weight}%)</span>
+                        </span>
+                        <span className="metric-value font-medium text-foreground shrink-0">
+                          {p.score}/10
+                        </span>
+                      </div>
+                      <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${barTone}`}
+                          style={{ width: `${Math.max(0, Math.min(100, p.score * 10))}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             <dl className="divide-y divide-border/60 text-xs">
+              {protestTriggers.length > 0 && (
+                <div className="py-2.5">
+                  <dt className="text-[11px] font-medium text-muted-foreground mb-1">
+                    Key triggers
+                  </dt>
+                  <dd className="text-foreground leading-relaxed">
+                    {protestTriggers.join(" · ")}
+                  </dd>
+                </div>
+              )}
               <div className="py-2.5">
                 <dt className="text-[11px] font-medium text-muted-foreground mb-1">
                   At-risk groups

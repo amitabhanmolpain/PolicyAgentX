@@ -10,26 +10,97 @@ def _extract_cases(context: str, limit: int = 3) -> List[str]:
     return candidates[:limit]
 
 
+def _detect_policy_polarity(text: str) -> str:
+    """Distinguish coercive/harmful proposals from clearly beneficial ones."""
+    lower = (text or "").lower()
+
+    adverse_terms = (
+        "ban", "repeal", "abolish", "remove", "expel", "exclude", "revoke",
+        "restrict", "mandatory", "compulsory", "penalt", "fine ", "jail",
+        "imprison", "hike", "increase tax", "raise tax", "cut subsidy",
+        "slash subsidy", "reduce subsidy", "withdraw", "terminate",
+        "privatiz", "acquire land", "evict", "demolish", "discriminat",
+        "disallow", "prohibit", "freeze wage", "cut pension", "scrap",
+    )
+    benefit_terms = (
+        "reduce tax", "cut tax", "tax cut", "gst reduction", "gst cut",
+        "lower tax", "lower gst", "exempt", "scholarship", "grant",
+        "free ", "pension", "insurance", "subsidy", "financial aid",
+        "cash transfer", "welfare", "relief", "incentive", "rebate",
+        "loan waiver", "stipend", "bonus", "increase wage", "raise wage",
+        "minimum wage hike", "expand", "invest", "build hospital",
+        "build school", "affordable housing",
+    )
+
+    adverse_hits = sum(1 for t in adverse_terms if t in lower)
+    benefit_hits = sum(1 for t in benefit_terms if t in lower)
+
+    if adverse_hits > 0 and adverse_hits >= benefit_hits:
+        return "adverse"
+    if benefit_hits > 0 and adverse_hits == 0:
+        return "beneficial"
+    return "mixed"
+
+
 def _score_protest_risk(policy_text: str, context: str) -> int:
-    """Heuristic 1-10 protest risk score based on policy terms + historical context."""
-    score = 3
+    """
+    Polarity-aware heuristic 1-10 baseline protest risk score.
+    Unlike raw keyword counting, beneficial measures (e.g., GST cuts, welfare grants)
+    do not get penalized simply for mentioning sensitive groups like farmers or students.
+    """
     text = (policy_text or "").lower()
     ctx = (context or "").lower()
+    polarity = _detect_policy_polarity(text)
 
-    high_risk_terms = [
-        "reservation", "quota", "farm", "farmer", "land", "language",
-        "citizenship", "religion", "water", "cauvery", "protest", "strike",
-    ]
-    medium_risk_terms = [
-        "tax", "price", "subsidy", "employment", "jobs", "education",
-    ]
+    if polarity == "beneficial":
+        score = 2
+    elif polarity == "adverse":
+        score = 5
+    else:
+        score = 3
 
-    if any(term in text for term in high_risk_terms):
-        score += 3
-    if any(term in text for term in medium_risk_terms):
-        score += 2
-    if any(term in ctx for term in ("bandh", "demonstration", "agitation", "supreme court", "violence")):
-        score += 2
+    identity_terms = (
+        "religion", "hindu", "muslim", "christian", "sikh", "caste",
+        "citizenship", "nrc", "caa", "language", "reservation", "quota",
+        "minority", "tribal", "sc/st", "obc", "temple", "mosque",
+    )
+    organized_group_terms = (
+        "farm", "farmer", "kisan", "msp", "truck", "driver", "transporter",
+        "union", "labour", "labor", "worker", "employee", "student",
+        "agniveer", "railway", "bank", "doctor", "teacher", "land",
+        "water", "cauvery",
+    )
+    economic_pain_terms = (
+        "fuel", "petrol", "diesel", "lpg", "price", "inflation", "tariff",
+        "tax", "gst", "toll", "electricity", "fine", "penalty", "layoff",
+    )
+
+    has_identity = any(t in text for t in identity_terms)
+    has_organized = any(t in text for t in organized_group_terms)
+    has_econ_pain = any(t in text for t in economic_pain_terms)
+
+    if polarity == "adverse":
+        if has_identity:
+            score += 3
+        if has_organized:
+            score += 2
+        if has_econ_pain:
+            score += 1
+    elif polarity == "mixed":
+        if has_identity:
+            score += 2
+        if has_organized:
+            score += 1
+        if has_econ_pain:
+            score += 1
+    else:
+        # Beneficial policies only carry mild backlash risk around quotas/zero-sum redistribution
+        if any(t in text for t in ("reservation", "quota", "caste", "religion", "loan waiver")):
+            score += 2
+
+    if any(t in ctx for t in ("bandh", "blockade", "agitation", "strike", "riot", "violence", "mass protest")):
+        if polarity != "beneficial":
+            score += 1
 
     return max(1, min(10, score))
 

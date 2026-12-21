@@ -911,19 +911,9 @@ IMPORTANT:
         return recommendations[:5]
 
     def _estimate_protest_risk_score(self, policy_text: str, historical_context: str) -> int:
-        """Estimate a protest risk score (1-10) from policy text + RAG context."""
-        score = 3
-        text = (policy_text or "").lower()
-        ctx = (historical_context or "").lower()
-
-        if any(term in text for term in ["reservation", "farm", "language", "citizenship", "water", "quota"]):
-            score += 3
-        if any(term in text for term in ["tax", "subsidy", "price", "employment"]):
-            score += 2
-        if any(term in ctx for term in ["protest", "bandh", "agitation", "demonstration", "violence"]):
-            score += 2
-
-        return max(1, min(10, score))
+        """Polarity-aware protest risk estimate (1-10) using the shared RAG risk scorer."""
+        from graph.rag_node import _score_protest_risk
+        return _score_protest_risk(policy_text, historical_context)
     
     def _format_report(self, state: dict) -> str:
         """Format comprehensive final report"""

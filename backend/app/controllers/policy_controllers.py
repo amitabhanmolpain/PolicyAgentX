@@ -299,9 +299,10 @@ def _build_conflict_alert(policy_text: str, risk_score: int, rag_context: str, h
         alert = bool(risk_data.get("is_alert", False)) or risk_score >= 70
     else:
         # Fallback keyword matching for extreme language (normalize 1-10 vs 0-100 scale)
+        # Only highlight BIG things (>= 70/100 or explicit extreme terms)
         severe_terms = ["ban all", "expel all", "restrict all", "discriminate against"]
         normalized_100 = risk_score * 10 if 0 < risk_score <= 10 else risk_score
-        alert = normalized_100 >= 80 or any(x in policy_blob for x in severe_terms)
+        alert = normalized_100 >= 75 or any(x in policy_blob for x in severe_terms)
 
     if alert:
         message = (
@@ -550,6 +551,23 @@ def handle_simulation(data):
             conflict_score = 50
         conflict_alert = _build_conflict_alert(policy.text, conflict_score, rag_context, historical_cases, risk_data)
 
+        # Keep frontend_cards.protest_risk synchronized with the real 7-parameter risk_agent assessment
+        if isinstance(frontend_cards.get("protest_risk"), dict) and risk_data.get("parameter_breakdown"):
+            pr_card = dict(frontend_cards["protest_risk"])
+            pr_card["risk_score_1_to_10"] = risk_data.get("protest_risk_score", max(1, min(10, round(conflict_score / 10) or 1)))
+            pr_card["will_protest_occur"] = bool(risk_data.get("will_protest_occur", False))
+            pr_card["protest_probability"] = int(risk_data.get("protest_probability", conflict_score))
+            pr_card["verdict"] = str(risk_data.get("verdict", ""))
+            pr_card["direction"] = str(risk_data.get("direction", "mixed"))
+            pr_card["parameter_breakdown"] = risk_data.get("parameter_breakdown", [])
+            pr_card["key_triggers"] = risk_data.get("key_triggers", [])
+            pr_card["deescalation_steps"] = risk_data.get("deescalation_steps", [])
+            if risk_data.get("affected_groups"):
+                pr_card["likely_protesting_groups"] = risk_data["affected_groups"]
+            if risk_data.get("hotspot_states"):
+                pr_card["high_risk_states_cities"] = risk_data["hotspot_states"]
+            frontend_cards["protest_risk"] = pr_card
+
         # Fallbacks if Groq API fails or quota is exhausted
         is_negative = any(x in policy.text.lower() for x in ["ban", "restrict", "exclude", "limit", "oppose", "protest"])
         
@@ -630,6 +648,10 @@ def handle_simulation(data):
             "rag_context": rag_context,
             "historical_protest_cases": historical_cases,
             "protest_risk_score": conflict_score,
+            "will_protest_occur": bool(risk_data.get("will_protest_occur", conflict_alert.get("conflict_alert", False))),
+            "protest_probability": int(risk_data.get("protest_probability", conflict_score)),
+            "protest_verdict": str(risk_data.get("verdict", "")),
+            "protest_parameters": risk_data.get("parameter_breakdown", []),
             **conflict_alert,
             "is_alert": conflict_alert.get("conflict_alert", False),
             "risk": risk_data,
