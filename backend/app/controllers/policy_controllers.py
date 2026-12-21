@@ -538,7 +538,7 @@ def handle_simulation(data):
         conflict_score = int(risk_data.get("conflict_risk_score", risk_data.get("protest_risk_score", result.get("protest_risk_score", 5))))
         conflict_alert = _build_conflict_alert(policy.text, conflict_score, rag_context, historical_cases, risk_data)
 
-        # Fallbacks if Gemini model API quota is exhausted
+        # Fallbacks if Groq API fails or quota is exhausted
         is_negative = any(x in policy.text.lower() for x in ["ban", "restrict", "exclude", "limit", "oppose", "protest"])
         
         economic_impact_str = str(economic_data.get("economic_analysis", "")).strip()
@@ -930,7 +930,7 @@ def handle_improve_policy(data):
         innovation_blocks = []
         improved_policy_points = []
         original_cons = []
-        gemini_error = None
+        groq_error = None
 
         try:
             from app.services.groq_service import generate, is_error_response
@@ -1008,8 +1008,8 @@ Be intellectually rigorous. Show you understand real tradeoffs, fiscal algebra, 
 
         except Exception as gen_error:
             error_str = str(gen_error)
-            print(f"⚠️ Gemini generation error: {error_str}")
-            gemini_error = error_str
+            print(f"⚠️ Groq generation error: {error_str}")
+            groq_error = error_str
             improved_policy = _build_policy_innovation_fallback(original_policy)
         
         # Simulate both policies using the same /simulate logic used by frontend.
@@ -1122,7 +1122,7 @@ Be intellectually rigorous. Identify REAL tradeoffs, not generic improvements.
             "improved_summary": compare_intelligence.get("improved_summary", ""),
             "timestamp": datetime.now().isoformat(),
             "recommendation": "Adopt the improved policy version for better socio-economic outcomes" if improvements["sentiment_improvement"] > 0 else "Further refinement recommended",
-            "gemini_error": gemini_error
+            "groq_error": groq_error
         }
         
         result = make_json_serializable(result)

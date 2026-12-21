@@ -51,7 +51,7 @@ interface ComparisonData {
   original_policy_cons?: string[];
   original_summary?: string;
   improved_summary?: string;
-  gemini_error?: string | null;
+  groq_error?: string | null;
 }
 
 const tooltipStyle = {
@@ -358,7 +358,7 @@ const AnimatedValue = ({ target, suffix = "", decimals = 1 }: { target: number; 
 const ComparePage = () => {
   const [data, setData] = useState<ComparisonData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [geminiError, setGeminiError] = useState<string | null>(null);
+  const [groqError, setGroqError] = useState<string | null>(null);
   const [sectionDiffLoading, setSectionDiffLoading] = useState(false);
   const [sectionDiff, setSectionDiff] = useState<{ original: FrontendCardsPayload; improved: FrontendCardsPayload } | null>(null);
   const { toast } = useToast();
@@ -376,7 +376,7 @@ const ComparePage = () => {
         if (cachedData && !needsRefresh && cachedSourceText && cachedSourceText === latestPolicyText) {
           const parsed = JSON.parse(cachedData) as ComparisonData;
           setData(parsed);
-          if (parsed.gemini_error) setGeminiError(parsed.gemini_error);
+          if (parsed.groq_error) setGroqError(parsed.groq_error);
           setLoading(false);
           return;
         }
@@ -457,12 +457,12 @@ const ComparePage = () => {
         localStorage.setItem("policyLatestPolicyText", policyText);
         localStorage.setItem("policyCompareNeedsRefresh", "false");
 
-        if (comparisonData.gemini_error) {
-          setGeminiError(comparisonData.gemini_error);
+        if (comparisonData.groq_error) {
+          setGroqError(comparisonData.groq_error);
           toast({
             variant: "destructive",
-            title: "AI quota fallback",
-            description: "Showing heuristic improvements due to API quota limits.",
+            title: "Groq API fallback",
+            description: "Showing heuristic improvements due to Groq API limits or error.",
           });
         }
       } catch (error) {
@@ -704,13 +704,13 @@ const ComparePage = () => {
       </div>
 
       {/* API Error Warning */}
-      {geminiError && (
+      {groqError && (
         <div className="rounded-lg border border-warning/40 bg-warning-subtle p-4 flex items-start gap-3">
           <AlertCircle className="h-4 w-4 text-warning shrink-0 mt-0.5" />
           <div className="text-xs">
-            <p className="font-semibold text-warning">API Quota Fallback Active</p>
+            <p className="font-semibold text-warning">Groq API Fallback Active</p>
             <p className="mt-0.5 text-foreground/85">
-              AI revision used a heuristic fallback due to API quota limits. Verify recommendations before adopting.
+              Groq revision used a heuristic fallback due to API limits or errors. Verify recommendations before adopting.
             </p>
           </div>
         </div>

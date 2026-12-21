@@ -45,7 +45,7 @@ class PolicyAnalysisState:
     risk_analysis: Dict[str, Any] = None
     recommendations: List[str] = None
 
-    # Deep structured Gemini analysis
+    # Deep structured Groq analysis
     policy_summary: Dict[str, Any] = None
     affected_groups: Dict[str, Any] = None
     economic_impact: Dict[str, Any] = None
@@ -124,7 +124,7 @@ class RAGEnhancedOrchestratorAgent:
         return state
 
     def _deep_policy_analysis_node(self, state: dict) -> dict:
-        """Node 2: Single comprehensive Gemini JSON analysis using RAG context"""
+        """Node 2: Single comprehensive Groq JSON analysis using RAG context"""
         policy_text = state.get("policy_text", "")
         if not policy_text:
             return state

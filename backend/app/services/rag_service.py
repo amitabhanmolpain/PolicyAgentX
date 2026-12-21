@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 class RAGService:
-    """Owns the Chroma collection, embedding pipeline, and Gemini-backed QA flow."""
+    """Owns the Chroma collection, embedding pipeline, and Groq-backed QA flow."""
 
     def __init__(
         self,
@@ -127,11 +127,11 @@ class RAGService:
         context = self._build_context(documents, metadatas, distances)
 
         prompt = self._build_prompt(question, context)
-        gemini_response = generate(prompt)
-        answer = response_text(gemini_response)
+        groq_response = generate(prompt)
+        answer = response_text(groq_response)
 
-        if is_error_response(gemini_response):
-            raise RuntimeError(answer or "Gemini request failed")
+        if is_error_response(groq_response):
+            raise RuntimeError(answer or "Groq request failed")
 
         return {
             "question": question,

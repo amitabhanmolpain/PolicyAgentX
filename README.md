@@ -14,7 +14,7 @@ PolicyAgentX is an AI-powered policy simulation platform that analyzes and predi
 
 - Multi-endpoint policy analysis API (`/simulate`, `/simulate-advanced`, `/analyze-with-agents`)
 - ChromaDB-based vector retrieval for policy context
-- Vertex AI Gemini integration (`gemini-2.5-flash`)
+- Groq AI integration (`qwen/qwen3.8-27b`)
 - 7-section frontend cards with confidence-scored outputs
 - Policy history management (`GET /history`, `DELETE /history/<id>`)
 - Policy improvement endpoint (`POST /improve`)
@@ -31,7 +31,7 @@ flowchart TD
     API --> ORCH[LangGraph / RAG orchestrator]
 
     ORCH --> CHROMA[(ChromaDB<br/>vector retrieval)]
-    ORCH --> GEMINI[Vertex AI Gemini<br/>gemini-2.5-flash]
+    ORCH --> GROQ[Groq AI<br/>qwen/qwen3.8-27b]
     API --> MONGO[(MongoDB<br/>history storage)]
 
     ORCH --> AGENTS[7 specialized agents]
@@ -70,7 +70,7 @@ flowchart TD
 - Python + Flask
 - LangGraph + LangChain
 - ChromaDB + SentenceTransformers
-- Google Vertex AI (Gemini)
+- Groq AI (`qwen/qwen3.8-27b`)
 - MongoDB (PyMongo)
 - Tavily (web search / retrieval augmentation)
 
@@ -102,7 +102,7 @@ PolicyAgentX/
 - Node.js 18+
 - npm 9+
 - MongoDB running locally on `mongodb://localhost:27017/`
-- Google Cloud service account JSON for Vertex AI
+- Groq API key (`GROQ_API_KEY`)
 
 ## Quick Start
 
@@ -162,22 +162,10 @@ By default, frontend requests `/api/*` and Vite proxies to `http://localhost:500
 Set in backend shell environment or a local `.env` in `backend/`:
 
 ```env
-GCP_PROJECT_ID=your-gcp-project-id
-GCP_LOCATION=us-central1
+GROQ_API_KEY=your-groq-api-key
 DATAGOVIN_API_KEY=optional-data-gov-key
 TAVILY_API_KEY=your-tavily-api-key
 ```
-
-### Vertex AI credentials
-
-Backend expects a service account file at:
-
-`backend/service-account.json`
-
-Notes:
-- The backend sets `GOOGLE_APPLICATION_CREDENTIALS` to this file path.
-- `project_id` can be auto-read from this JSON when `GCP_PROJECT_ID` is not set.
-- Keep this file private and never commit real credentials.
 
 ### Frontend variables
 
@@ -185,8 +173,6 @@ Use `frontend/.env.example` as reference:
 
 ```env
 VITE_API_URL=/api
-VITE_GCP_PROJECT_ID=your-gcp-project-id
-VITE_GCP_LOCATION=us-central1
 ```
 
 ## API Endpoints
