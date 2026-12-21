@@ -988,7 +988,7 @@ REAL CON EXAMPLES (for a farmer pension of rupees 3000/month):
 Be intellectually rigorous. Show you understand real tradeoffs, fiscal algebra, and behavioral economics.
 """
 
-            improved_json_text = generate(improvement_prompt, temperature=0.45, max_tokens=1400)
+            improved_json_text = generate(improvement_prompt, temperature=0.45, max_tokens=900)
             if is_error_response(improved_json_text):
                 raise RuntimeError(improved_json_text["error"])
 
@@ -1002,7 +1002,7 @@ Be intellectually rigorous. Show you understand real tradeoffs, fiscal algebra, 
                     "Return ONLY valid JSON with the exact same schema and no markdown fences."
                     f"\n\nOriginal policy:\n{original_policy}"
                 )
-                retry_text = generate(retry_prompt, temperature=0.2, max_tokens=1400)
+                retry_text = generate(retry_prompt, temperature=0.2, max_tokens=900)
                 if not is_error_response(retry_text):
                     second_text = str(retry_text).replace("```json", "").replace("```", "").strip()
                     retry_parsed = _parse_json_block(second_text)
@@ -1094,7 +1094,7 @@ For agriculture/farm subsidies:
 Be intellectually rigorous. Identify REAL tradeoffs, not generic improvements.
 """
 
-            intelligence_text = generate(intelligence_prompt, temperature=0.35, max_tokens=1200)
+            intelligence_text = generate(intelligence_prompt, temperature=0.35, max_tokens=800)
             if not is_error_response(intelligence_text):
                 compare_intelligence = _parse_json_block(str(intelligence_text))
         except Exception as intelligence_error:

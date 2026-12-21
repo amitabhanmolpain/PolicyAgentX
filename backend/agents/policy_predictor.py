@@ -16,8 +16,7 @@ import os
 from pathlib import Path
 import asyncio
 
-from rag.groq_client import generate_async
-from app.services.groq_service import response_text
+from rag.groq_client import generate_async, response_text
 
 def safe_float(val, default=0.0) -> float:
     if val is None:
@@ -157,10 +156,10 @@ IMPORTANT:
 - Assume 5% effective policy implementation rate (India avg)
 """
         
-        response = await generate_async(prompt)
+        response = await generate_async(prompt, temperature=0.2, max_tokens=350)
         text = response_text(response)
         impact_data = self._parse_json_response(text)
-        
+
         revenue = safe_float(impact_data.get("estimated_revenue_crores"))
         loss = safe_float(impact_data.get("estimated_loss_crores"))
         impl_cost = safe_float(impact_data.get("implementation_cost_crores"))
@@ -228,7 +227,7 @@ Focus on:
 - Access to services
 - Savings capacity """
         
-        response = await generate_async(prompt)
+        response = await generate_async(prompt, temperature=0.2, max_tokens=300)
         text = response_text(response)
         impact_data = self._parse_json_response(text)
         
@@ -283,7 +282,7 @@ Consider:
 
 Assume implementation starting Year 1 at 70% effectiveness, reaching 95% by Year 3."""
         
-        response = await generate_async(prompt)
+        response = await generate_async(prompt, temperature=0.2, max_tokens=450)
         text = response_text(response)
         projections_data = self._parse_json_array(text)
         

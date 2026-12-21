@@ -16,8 +16,7 @@ from langgraph.graph import StateGraph, START, END
 
 from rag.policy_rag_retriever import PolicyRAGRetriever
 from agents.policy_predictor import PolicyPredictionEngine
-from rag.groq_client import generate
-from app.services.groq_service import response_text
+from rag.groq_client import generate, response_text
 
 
 @dataclass
@@ -152,7 +151,7 @@ class RAGEnhancedOrchestratorAgent:
         ])
 
         prompt = self._build_deep_policy_prompt(policy_text, rag_context[:3000])
-        raw = response_text(generate(prompt, temperature=0.4, max_tokens=1500))
+        raw = response_text(generate(prompt, temperature=0.4, max_tokens=900))
         parsed = self._parse_json_block(raw)
 
         if not parsed:

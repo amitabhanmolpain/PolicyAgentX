@@ -1,8 +1,7 @@
 import json
 import re
 import logging
-from rag.groq_client import generate_async
-from app.services.groq_service import response_text
+from rag.groq_client import generate_async, response_text
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +99,7 @@ JSON structure:
 
 Note: Set "is_alert" to true if the severity is "high" or "severe", OR if the policy is likely to trigger protests, strikes, unrest, civil disobedience, or significant public opposition."""
 
-    raw_response = response_text(await generate_async(prompt, temperature=0.2, max_tokens=2048))
+    raw_response = response_text(await generate_async(prompt, temperature=0.2, max_tokens=700))
     
     parsed_res = _parse_json_safely(raw_response)
     

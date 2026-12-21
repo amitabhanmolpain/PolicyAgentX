@@ -174,7 +174,9 @@ class RAGAgentOrchestrator:
             risk_factors = []
             risk_factors.append(f"🔥 Protest Likelihood (Tavily): {risk_res.get('protest_likelihood', 'MEDIUM')}")
             risk_factors.append(f"📈 Protest Risk Score: {risk_res.get('protest_risk_score', 5)}/10")
-            risk_factors.append(f"👥 Affected Groups: {', '.join(risk_res.get('affected_groups', []))[:100]}...")
+            groups = risk_res.get("affected_groups") or []
+            groups_str = ", ".join(str(g) for g in groups) if groups else "None identified"
+            risk_factors.append(f"👥 Affected Groups: {groups_str[:100]}")
             agent_context.risk_factors = risk_factors
         except Exception as e:
             print(f"Error in Risk Agent: {e}")
@@ -410,7 +412,7 @@ class RAGAgentOrchestrator:
                     "primary_stakeholders": self._identify_stakeholders(context.policy_description, "primary"),
                     "secondary_stakeholders": self._identify_stakeholders(context.policy_description, "secondary")
                 },
-                "rag_references": len(context.rag_context.get("government_context", [])),
+                "rag_references": len([line for line in str(context.rag_context.get("government_context", "")).splitlines() if line.strip().startswith("-")]),
                 "revenue_impact_text": agent_res.get("revenue_impact", ""),
                 "fiscal_deficit_impact_text": agent_res.get("fiscal_deficit_impact", ""),
                 "feasibility_text": agent_res.get("feasibility", ""),
@@ -424,11 +426,13 @@ class RAGAgentOrchestrator:
     def _compile_final_report(self, context: AgentContext) -> Dict[str, Any]:
         """Compile all agent outputs into a comprehensive report"""
         
+        risk_obj = context.risk_analysis or {}
+        severity = str(risk_obj.get("severity", "moderate")).capitalize()
         report = {
             "policy_summary": {
                 "description": context.policy_description,
                 "type": context.policy_type,
-                "rag_context_confidence": bool(context.rag_context.get("financial_context", "").strip())
+                "rag_context_confidence": bool(str(context.rag_context.get("financial_context", "")).strip())
             },
             "financial_impact": context.financial_analysis,
             "demographic_impact": context.demographic_analysis,
@@ -437,10 +441,13 @@ class RAGAgentOrchestrator:
             "business_implications": context.business_impact,
             "risk_assessment": {
                 "identified_risks": context.risk_factors or [],
-                "overall_risk_level": "Low" if len([r for r in (context.risk_factors or []) if "Error" not in r]) < 3 else "Medium"
+                "overall_risk_level": severity,
+                "severity": severity.lower(),
+                "conflict_risk_score": risk_obj.get("conflict_risk_score", 50),
+                "is_alert": bool(risk_obj.get("is_alert", False)),
             },
-            "risk": context.risk_analysis,
-            "conflict_alert": context.risk_analysis,
+            "risk": risk_obj,
+            "conflict_alert": bool(risk_obj.get("is_alert", False)),
             "government_coordination": context.government_coordination,
             "execution_summary": self._generate_execution_summary(context)
         }
@@ -451,14 +458,18 @@ class RAGAgentOrchestrator:
     def _generate_execution_summary(self, context: AgentContext) -> str:
         """Generate executive summary of analysis"""
         
+        fin = context.financial_analysis or {}
+        demo = context.demographic_analysis or {}
+        econ = context.economic_impact or {}
+        risk_obj = context.risk_analysis or {}
         summary = f"""
         Policy: {context.policy_type.upper()}
         
         Key Findings:
-        • Financial Impact: {context.financial_analysis.get('net_impact') if context.financial_analysis else 'N/A'}
-        • Primary Beneficiaries: {', '.join(context.demographic_analysis.get('main_beneficiaries', [])) if context.demographic_analysis else 'N/A'}
-        • Economic Projection: {context.economic_impact.get('long_term_outlook', 'N/A') if context.economic_impact else 'N/A'}
-        • Risk Level: {'High' if context.risk_factors and len([r for r in context.risk_factors if 'Error' not in r]) > 3 else 'Moderate'}
+        • Financial Impact: {fin.get('net_impact', 'N/A')}
+        • Primary Beneficiaries: {', '.join(demo.get('main_beneficiaries') or []) or 'N/A'}
+        • Economic Projection: {econ.get('long_term_outlook', 'N/A')}
+        • Risk Level: {str(risk_obj.get('severity', 'moderate')).capitalize()}
         """
         
         return summary.strip()
@@ -610,8 +621,9 @@ class RAGAgentOrchestrator:
 
 # Example usage
 if __name__ == "__main__":
+    import asyncio
     orchestrator = RAGAgentOrchestrator()
-    
+
     # Test policy analysis
     test_policy = """
     Implement a nationwide progressive taxation policy on luxury goods.
@@ -620,13 +632,14 @@ if __name__ == "__main__":
     Exemptions for essential luxury exports.
     Implementation timeline: 6 months phased rollout.
     """
-    
-    result = orchestrator.orchestrate_policy_analysis(test_policy)
-    
+
+    result = asyncio.run(orchestrator.orchestrate_policy_analysis(test_policy))
+
     # Print summary
     print(f"\n{'='*70}")
-    print(f"ANALYSIS COMPLETE")
+    print("ANALYSIS COMPLETE")
     print(f"{'='*70}")
-    print(f"Financial Impact: ₹{result['financial_impact'].get('net_impact')} Cr")
-    print(f"Risk Level: {result['risk_assessment']['overall_risk_level']}")
-    print(f"Stakeholders: {', '.join(result['government_coordination'].get('primary_stakeholders', []))}")
+    print(f"Financial Impact: ₹{(result.get('financial_impact') or {}).get('net_impact')} Cr")
+    print(f"Risk Level: {(result.get('risk_assessment') or {}).get('overall_risk_level')}")
+    stakeholders = ((result.get('government_coordination') or {}).get('stakeholder_mapping') or {}).get('primary_stakeholders', [])
+    print(f"Stakeholders: {', '.join(stakeholders)}")

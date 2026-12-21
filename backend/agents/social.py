@@ -1,5 +1,4 @@
-from rag.groq_client import generate_async
-from app.services.groq_service import response_text
+from rag.groq_client import generate_async, response_text
 
 
 async def social_agent(state: dict, web_context: str = "") -> dict:
@@ -36,18 +35,32 @@ Historical Protest Context (India):
 Current News & Public Unrest Context (Tavily):
 {web_context}
 
-Answer format:
-MIDDLE_CLASS_IMPACT:
-LOWER_INCOME_IMPACT:
-LIFESTYLE_CHANGES:"""
+Answer using EXACTLY these 3 labeled lines (do not omit labels):
+MIDDLE_CLASS_IMPACT: <max 8 words>
+LOWER_INCOME_IMPACT: <max 8 words>
+LIFESTYLE_CHANGES: <max 8 words>"""
 
-    response = response_text(await generate_async(prompt))
-    
+    response = response_text(await generate_async(prompt, temperature=0.3, max_tokens=150))
+
+    middle = _extract_section(response, "MIDDLE_CLASS_IMPACT")
+    lower = _extract_section(response, "LOWER_INCOME_IMPACT")
+    lifestyle = _extract_section(response, "LIFESTYLE_CHANGES")
+
+    # Fallback: if model omitted labels and returned 3 plain lines, map them positionally
+    if not (middle or lower or lifestyle):
+        lines = [ln.strip("-•* \t") for ln in (response or "").splitlines() if ln.strip()]
+        if len(lines) >= 1:
+            middle = lines[0]
+        if len(lines) >= 2:
+            lower = lines[1]
+        if len(lines) >= 3:
+            lifestyle = lines[2]
+
     result = {
         "social_analysis": response,
-        "middle_class_impact": _extract_section(response, "MIDDLE_CLASS_IMPACT"),
-        "lower_income_impact": _extract_section(response, "LOWER_INCOME_IMPACT"),
-        "lifestyle_changes": _extract_section(response, "LIFESTYLE_CHANGES"),
+        "middle_class_impact": middle,
+        "lower_income_impact": lower,
+        "lifestyle_changes": lifestyle,
     }
     
     return result

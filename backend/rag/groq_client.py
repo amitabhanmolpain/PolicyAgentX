@@ -59,22 +59,21 @@ def generate(
         logger.info(f"Groq Cache Hit for model: {model}")
         return _groq_cache[cache_key]
         
+    max_tokens_cap = int(os.getenv("GROQ_MAX_TOKENS_CAP", "900"))
+    effective_max_tokens = min(max_tokens if max_tokens is not None else 800, max_tokens_cap)
+
     retries = 3
     delay = 1.5
-    
+
     for attempt in range(retries):
         try:
             client = get_groq_client()
             logger.info(f"Calling Groq API (Sync) with model: {model} (Attempt {attempt+1}/{retries})")
-            
-            kwargs = {}
+
+            kwargs = {"max_tokens": effective_max_tokens}
             if temperature is not None:
                 kwargs["temperature"] = temperature
-            if max_tokens is None:
-                kwargs["max_tokens"] = 800
-            else:
-                kwargs["max_tokens"] = max_tokens
-                
+
             response = client.chat.completions.create(
                 model=model,
                 messages=[{"role": "user", "content": prompt}],
@@ -83,10 +82,19 @@ def generate(
             result = response.choices[0].message.content or ""
             _groq_cache[cache_key] = result
             return result
-            
+
         except Exception as e:
+            err_str = str(e).lower()
             if hasattr(e, 'status_code') and e.status_code in (400, 401, 403, 404, 413):
                 logger.error(f"Groq API call failed with unrecoverable error ({e.status_code}): {e}")
+                return ""
+            if "output tokens per minute" in err_str or "reduce max_tokens" in err_str:
+                if attempt < retries - 1 and effective_max_tokens > 350:
+                    effective_max_tokens = max(350, effective_max_tokens // 2)
+                    logger.warning(f"Groq OTPM cap hit; retrying with max_tokens={effective_max_tokens}...")
+                    time.sleep(delay)
+                    continue
+                logger.error(f"Groq OTPM limit exceeded even with reduced max_tokens: {e}")
                 return ""
             if attempt < retries - 1:
                 logger.warning(f"Groq API call failed. Retrying in {delay:.1f}s... (Attempt {attempt+1}/{retries}). Error: {e}")
@@ -110,6 +118,13 @@ async def generate_async(
     """
     import asyncio
     return await asyncio.to_thread(generate, prompt, model, temperature, max_tokens)
+
+def response_text(response) -> str:
+    """Normalize a Groq response (string or error dict) into plain text."""
+    if isinstance(response, dict):
+        return response.get("error", "")
+    return response or ""
+
 
 def clear_groq_cache():
     """Clear the in-memory Groq response cache."""

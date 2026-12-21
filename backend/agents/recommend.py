@@ -1,5 +1,4 @@
-from rag.groq_client import generate_async
-from app.services.groq_service import response_text
+from rag.groq_client import generate_async, response_text
 
 
 async def recommend_policy(state: dict, web_context: str = "") -> dict:
@@ -43,40 +42,18 @@ Historical Protest Cases:
 Reference to Best Practices/Case Studies (Tavily):
 {web_context}
 
-Based on this policy for India, provide OPTIMIZED RECOMMENDATIONS for Indian government:
+Based on this Indian policy, provide concise, concrete recommendations for the Indian government (max 100 words per section so all 3 sections complete cleanly):
 
-1. **Optimized Policy Version for India**: Propose a modified or better version of this policy specifically for India that:
-   - Achieves the original policy's goals more effectively in the Indian context
-   - Reduces negative impact on India's vulnerable populations
-   - Increases political feasibility in India (lower protest risk among Indians)
-   - Is realistic and implementable in India's system
-   - Considers Indian regional variations if applicable
-   
-   Be specific: provide exact modifications, Indian percentages, Indian exemptions, phasing for India, etc.
+1. OPTIMIZED_POLICY: Modified Indian policy with specific percentages, exemptions, or targeting.
+2. WHY_BETTER: Key economic, social, fiscal, and protest-risk advantages for India.
+3. IMPLEMENTATION: Phased rollout timeline, pilot Indian states, support mechanisms, and communication plan.
 
-2. **Why It's Better for India**: Explain why your proposed version is superior for the Indian context:
-   - Better Indian economic outcomes (specify: India's GDP, India's inflation, India's employment impacts)
-   - Indian social benefits (which Indian groups benefit more, reduced hardship for Indians)
-   - Lower protest risk in India (which affected Indian groups are mollified)
-   - Better India's fiscal impact
-   - Easier to implement in the Indian system
-   - Specific Indian improvements with Indian numbers/percentages
+Format strictly with these exact labels:
+OPTIMIZED_POLICY: <concise proposal>
+WHY_BETTER: <concise comparative benefits>
+IMPLEMENTATION: <concise rollout plan>"""
 
-3. **Implementation Strategy for India**: 
-   - Phasing approach and timeline for India
-   - Which Indian states/regions to pilot first
-   - Indian subsidy/support mechanisms for Indian vulnerable groups
-   - Communication strategy to build Indian public support
-   - Expected timeline to full implementation across India
-
-Be realistic about Indian system constraints. Ground recommendations in Indian policy precedents and feasible Indian implementation approaches. Prioritize protecting India's vulnerable populations while achieving policy objectives for India.
-
-Format your response as:
-OPTIMIZED_POLICY: [detailed policy proposal for India]
-WHY_BETTER: [comparative analysis for India with specific metrics]
-IMPLEMENTATION: [phasing for India, Indian pilot regions, Indian support mechanisms, timeline]"""
-
-    response = response_text(await generate_async(prompt, temperature=0.7, max_tokens=2500))
+    response = response_text(await generate_async(prompt, temperature=0.5, max_tokens=650))
     
     result = {
         "recommendation_analysis": response,
@@ -89,15 +66,24 @@ IMPLEMENTATION: [phasing for India, Indian pilot regions, Indian support mechani
 
 
 def _extract_section(text: str, section: str) -> str:
-    """Extract a section from response text"""
+    """Extract a (possibly multi-line) section from response text, ignoring markdown markers."""
+    import re
+    if not text:
+        return ""
     try:
-        start = text.find(f"{section}:")
-        if start == -1:
+        headers = ["OPTIMIZED_POLICY", "WHY_BETTER", "IMPLEMENTATION"]
+        pattern = re.compile(rf"(?:^|\n)[\s#*_-]*{re.escape(section)}[\s*]*:\s*", re.IGNORECASE)
+        match = pattern.search(text)
+        if not match:
             return ""
-        start += len(f"{section}:")
-        end = text.find("\n", start)
-        if end == -1:
-            end = len(text)
+        start = match.end()
+        other_headers = [h for h in headers if h != section]
+        next_pattern = re.compile(
+            r"(?:^|\n)[\s#*_-]*(?:" + "|".join(re.escape(h) for h in other_headers) + r")[\s*]*:",
+            re.IGNORECASE,
+        )
+        next_match = next_pattern.search(text, start)
+        end = next_match.start() if next_match else len(text)
         return text[start:end].strip()
-    except:
+    except Exception:
         return ""

@@ -42,11 +42,14 @@ def generate(prompt: str, temperature: float = 0.7, max_tokens: int = 800) -> Un
         if _client is None:
             raise RuntimeError("Groq client is not initialized")
             
+        max_tokens_cap = int(os.getenv("GROQ_MAX_TOKENS_CAP", "900"))
+        effective_max_tokens = min(max_tokens, max_tokens_cap)
+
         response = _client.chat.completions.create(
             model="qwen/qwen3.8-27b",
             messages=[{"role": "user", "content": prompt}],
             temperature=temperature,
-            max_tokens=max_tokens,
+            max_tokens=effective_max_tokens,
         )
         
         result_text = response.choices[0].message.content or "No response generated"

@@ -1,5 +1,4 @@
-from rag.groq_client import generate_async
-from app.services.groq_service import response_text
+from rag.groq_client import generate_async, response_text
 
 
 async def business_agent(state: dict, web_context: str = "") -> dict:
@@ -41,7 +40,7 @@ SMALL_BUSINESS_IMPACT:
 LARGE_INDUSTRY_IMPACT:
 SUPPLY_CHAIN_IMPACT:"""
 
-    response = response_text(await generate_async(prompt))
+    response = response_text(await generate_async(prompt, temperature=0.3, max_tokens=150))
     
     result = {
         "business_analysis": response,
