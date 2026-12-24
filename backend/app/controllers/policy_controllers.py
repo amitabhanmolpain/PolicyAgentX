@@ -557,68 +557,11 @@ def handle_simulation(data):
                 pr_card["high_risk_states_cities"] = risk_data["hotspot_states"]
             frontend_cards["protest_risk"] = pr_card
 
-        # Fallbacks if Groq API fails or quota is exhausted
-        is_negative = any(x in policy.text.lower() for x in ["ban", "restrict", "exclude", "limit", "oppose", "protest"])
-        
+        # Leave blank instead of injecting canned placeholder claims when an agent fails
         economic_impact_str = str(economic_data.get("economic_analysis", "")).strip()
-        if not economic_impact_str:
-            if is_negative:
-                economic_impact_str = (
-                    "GDP_IMPACT: Potential contraction or disruption in target sectors.\n"
-                    "INFLATION_IMPACT: Risks of supply constraints and price increases.\n"
-                    "EMPLOYMENT_IMPACT: Risk of job losses or worker displacement."
-                )
-            else:
-                economic_impact_str = (
-                    "GDP_IMPACT: Moderate positive contribution expected.\n"
-                    "INFLATION_IMPACT: Low risk due to planned subsidies.\n"
-                    "EMPLOYMENT_IMPACT: Job growth in targeted regional industries."
-                )
-
         social_impact_str = str(social_data.get("social_analysis", "")).strip()
-        if not social_impact_str:
-            if is_negative:
-                social_impact_str = (
-                    "SOCIAL_IMPACT: Potential adverse effects on targeted groups.\n"
-                    "COMMUNITY_IMPACT: Risk of friction or displacement among communities.\n"
-                    "PUBLIC_REACTION: Likely protests, agitation, or organized opposition."
-                )
-            else:
-                social_impact_str = (
-                    "SOCIAL_IMPACT: Positive uplift for low-income segments.\n"
-                    "COMMUNITY_IMPACT: Minimal displacement with localized execution.\n"
-                    "PUBLIC_REACTION: General support with potential opposition groups."
-                )
-
         business_impact_str = str(business_data.get("business_analysis", "")).strip()
-        if not business_impact_str:
-            if is_negative:
-                business_impact_str = (
-                    "BUSINESS_IMPACT: Reduced competitiveness for targeted industries.\n"
-                    "MARKET_REACTION: Short-term adjustments and market volatility.\n"
-                    "INVESTMENT_IMPACT: Mild caution or decline in investor confidence."
-                )
-            else:
-                business_impact_str = (
-                    "BUSINESS_IMPACT: Favorable incentives for micro-enterprises.\n"
-                    "MARKET_REACTION: Stable trends with short-term adjustment.\n"
-                    "INVESTMENT_IMPACT: Increased local private sector confidence."
-                )
-
         government_impact_str = str(government_data.get("government_analysis", "")).strip()
-        if not government_impact_str:
-            if is_negative:
-                government_impact_str = (
-                    "GOVERNMENT_IMPACT: High administrative overhead for compliance checks.\n"
-                    "BUDGET_IMPACT: Increased enforcement costs.\n"
-                    "LEGAL_IMPACT: Potential legal challenges or constitutional review."
-                )
-            else:
-                government_impact_str = (
-                    "GOVERNMENT_IMPACT: Coordinated state-level administrative workflow.\n"
-                    "BUDGET_IMPACT: Planned phased budgetary allocations.\n"
-                    "LEGAL_IMPACT: Compliance with existing trade frameworks."
-                )
 
         # Build comprehensive response
         final_result = {

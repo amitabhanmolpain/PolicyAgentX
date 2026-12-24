@@ -151,7 +151,7 @@ class RAGEnhancedOrchestratorAgent:
         ])
 
         prompt = self._build_deep_policy_prompt(policy_text, rag_context[:3000])
-        raw = response_text(generate(prompt, temperature=0.4, max_tokens=900))
+        raw = response_text(generate(prompt, model="openai/gpt-oss-120b", temperature=0.3, max_tokens=1600))
         parsed = self._parse_json_block(raw)
 
         if not parsed:
@@ -724,83 +724,57 @@ IMPORTANT:
         return {}
 
     def _default_deep_analysis(self, policy_text: str) -> Dict[str, Any]:
-        """Fallback deep-analysis structure when model JSON parsing fails."""
-        text = (policy_text or "").lower()
-        if any(k in text for k in ["farmer", "agri", "kisan", "rural"]):
-            target_group = "Farmers and Rural Workers"
-            status = "NEGATIVELY IMPACTED" if any(x in text for x in ["ban", "restrict", "exclude", "limit"]) else "BENEFITED"
-            reason = "Directly affected by agricultural regulations."
-        elif any(k in text for k in ["reservation", "quota", "jobs"]):
-            target_group = "Job Seekers and Students"
-            status = "NEGATIVELY IMPACTED" if "ban" in text or "restrict" in text else "BENEFITED"
-            reason = "Policy affects employment eligibility."
-        else:
-            target_group = "General Citizens"
-            status = "BENEFITED"
-            reason = "Policy affects general welfare."
-
+        """Honest empty fallback structure when model JSON parsing fails (no fake numbers)."""
         return {
             "policy_summary": {
-                "simple_meaning": f"Policy analysis for: {policy_text[:180]}",
-                "issuing_ministry": "Ministry of Finance" if "tax" in text or "budget" in text else "Relevant Administrative Ministry",
-                "implementation_timeline": "Phased implementation over 12-18 months",
-                "total_people_impacted_india": "Varying by target region",
-                "confidence_score": 75,
+                "simple_meaning": f"Pending model analysis for: {policy_text[:180]}" if policy_text else "Unavailable",
+                "issuing_ministry": "Not estimated",
+                "implementation_timeline": "Not estimated",
+                "total_people_impacted_india": "Not estimated",
+                "confidence_score": 0,
             },
             "affected_groups": {
-                "groups": [
-                    {
-                        "group_name": target_group,
-                        "population_impact_percent": "30%",
-                        "estimated_population_count": "Varying",
-                        "status": status,
-                        "reason": reason,
-                    }
-                ],
-                "confidence_score": 65,
+                "groups": [],
+                "confidence_score": 0,
             },
             "economic_impact": {
-                "gdp_impact_percent": "0.1% to 0.4%",
-                "revenue_generated_inr_crores": "1500",
-                "required_public_spend_inr": "5000 crores",
-                "tax_collection_impact": "Neutral to positive",
-                "employment_impact_jobs": "50,000 jobs created",
-                "inflation_risk": "Low",
-                "fiscal_deficit_impact": "Minor deficit impact",
-                "confidence_score": 70,
+                "gdp_impact_percent": "Not estimated",
+                "revenue_generated_inr_crores": "Not estimated",
+                "required_public_spend_inr": "Not estimated",
+                "tax_collection_impact": "Not estimated",
+                "employment_impact_jobs": "Not estimated",
+                "inflation_risk": "Unknown",
+                "fiscal_deficit_impact": "Not estimated",
+                "confidence_score": 0,
             },
             "timeline": {
-                "year_1": {"immediate_effect": "Setup and pilot starts", "adoption_or_growth": "25%", "inr_crore_estimate": "SPEND 1500 crores"},
-                "year_2_3": {"immediate_effect": "Statewide scale-up", "adoption_or_growth": "60%", "inr_crore_estimate": "SPEND 3500 crores"},
-                "year_5": {"immediate_effect": "Full national operation", "adoption_or_growth": "85%", "inr_crore_estimate": "GENERATE 2000 crores"},
-                "year_10": {"immediate_effect": "Mature policy integration", "adoption_or_growth": "95%", "inr_crore_estimate": "GENERATE 4000 crores"},
-                "confidence_score": 80,
+                "year_1": {"immediate_effect": "Not estimated", "adoption_or_growth": "Not estimated", "inr_crore_estimate": "Not estimated"},
+                "year_2_3": {"immediate_effect": "Not estimated", "adoption_or_growth": "Not estimated", "inr_crore_estimate": "Not estimated"},
+                "year_5": {"immediate_effect": "Not estimated", "adoption_or_growth": "Not estimated", "inr_crore_estimate": "Not estimated"},
+                "year_10": {"immediate_effect": "Not estimated", "adoption_or_growth": "Not estimated", "inr_crore_estimate": "Not estimated"},
+                "confidence_score": 0,
             },
             "global_impact": {
-                "india_global_position": "Mild improvement",
-                "fdi_impact": "Neutral to positive",
-                "trade_balance_impact": "Sector-dependent",
-                "comparison_usa_china_eu": "Benchmarked against international standards",
-                "world_bank_imf_reaction": "Generally positive reaction",
-                "competitiveness_score_change": "+0.4 points",
-                "confidence_score": 60,
+                "india_global_position": "Not estimated",
+                "fdi_impact": "Not estimated",
+                "trade_balance_impact": "Not estimated",
+                "comparison_usa_china_eu": "Not estimated",
+                "world_bank_imf_reaction": "Not estimated",
+                "competitiveness_score_change": "Not estimated",
+                "confidence_score": 0,
             },
             "protest_risk": {
-                "risk_score_1_to_10": 7 if any(x in text for x in ["ban", "restrict", "tax"]) else 3,
-                "likely_protesting_groups": ["Local trade unions" if "tax" in text else "Affected occupation groups"],
-                "high_risk_states_cities": ["Major metro cities"],
-                "historical_similar_protests": ["Sector agitations"],
-                "confidence_score": 85,
+                "risk_score_1_to_10": 1,
+                "likely_protesting_groups": [],
+                "high_risk_states_cities": [],
+                "historical_similar_protests": [],
+                "confidence_score": 0,
             },
             "improvements": {
-                "three_bold_improvements": [
-                    "Target benefits using dynamic eligibility databases",
-                    "Deploy district-level pilot rollouts with public dashboards",
-                    "Integrate grievance redressal systems"
-                ],
-                "lower_protest_risk_modified_version": "Implement phased rollout with direct feedback cycles",
-                "phased_rollout_recommendation": "6 months pilot, 12 months national expansion",
-                "confidence_score": 90,
+                "three_bold_improvements": [],
+                "lower_protest_risk_modified_version": "Not estimated",
+                "phased_rollout_recommendation": "Not estimated",
+                "confidence_score": 0,
             },
         }
 

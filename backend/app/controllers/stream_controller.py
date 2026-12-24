@@ -459,6 +459,7 @@ def stream_simulation(data: Dict[str, Any]) -> Response:
                 f"Scores: {json.dumps(domain_scores, ensure_ascii=False)}\n"
                 f"Economic: {econ_str}\nSocial: {soc_str}\nBusiness: {biz_str}\nGovernment: {gov_str}"
             )
+            # Step 4: Grounded 6-section executive report cards via separate 120B bucket (zero OTPM collision!)
             cards_raw = response_text(
                 generate(
                     _build_cards_prompt(
@@ -467,8 +468,9 @@ def stream_simulation(data: Dict[str, Any]) -> Response:
                         risk_verdict_str,
                         web_contexts.get("general", ""),
                     ),
+                    model="openai/gpt-oss-120b",
                     temperature=0.2,
-                    max_tokens=850,
+                    max_tokens=1600,
                 )
             )
             parsed_cards = _parse_json_object(cards_raw)

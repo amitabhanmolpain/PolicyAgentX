@@ -169,156 +169,38 @@ function loadingSkeleton() {
   );
 }
 
-function cleanText(value: string | undefined, fallback = "Not available"): string {
+function cleanText(value: string | undefined, fallback = "Not estimated"): string {
   const text = (value || "").replace(/\s+/g, " ").trim();
   if (!text) return fallback;
-
-  const bad = [
-    "to be determined from policy text",
-    "policy-related opposition groups",
-    "high-sensitivity urban centers",
-    "issue-specific protest precedents",
-    "requires policy benchmarking",
-    "sector-dependent",
-    "n/a",
-    "not applicable",
-    "requires",
-    "depends on",
-  ];
-
-  const lower = text.toLowerCase();
-  if (bad.some((item) => lower === item || lower.includes(item))) {
-    return fallback;
-  }
-
   return text;
 }
 
-function inferPopulationEstimate(policyText: string, groupName?: string): string {
-  const text = `${policyText || ""} ${groupName || ""}`.toLowerCase();
-
-  if (/(farm|agri|kisan|rural)/.test(text)) return "About 8-10 crore people";
-  if (/(reservation|quota|sc|st|obc|minorit)/.test(text)) return "About 20-30 crore people";
-  if (/(tax|gst|middle class|urban)/.test(text)) return "About 12-25 crore people";
-  if (/(immigrant|migrant)/.test(text)) return "About 50 lakh to 1 crore people";
-  if (/(women|child)/.test(text)) return "About 60 crore people";
-
-  return "Estimated by policy scope";
-}
-
-function polishSummary(text: string | undefined, policyText: string | undefined): string {
+function polishSummary(text: string | undefined, _policyText: string | undefined): string {
   const raw = (text || "").trim();
-  if (!raw) {
-    return `This policy covers: ${(policyText || "a government policy").slice(0, 150)}.`;
-  }
-
-  const cleaned = raw
-    .replace(/^policy under analysis:\s*/i, "")
-    .replace(/^this policy/i, "This policy")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  if (!/[.!?]$/.test(cleaned)) {
-    return `${cleaned}.`;
-  }
-  return cleaned;
-}
-
-function inferMinistry(policyText: string): string {
-  const text = (policyText || "").toLowerCase();
-  if (/(farm|agri|kisan|crop|rural)/.test(text)) return "Ministry of Agriculture";
-  if (/(tax|gst|duty|levy|revenue|budget)/.test(text)) return "Ministry of Finance";
-  if (/(health|hospital|medicine|covid|vaccine)/.test(text)) return "Ministry of Health";
-  if (/(education|school|student|skill|exam|college)/.test(text)) return "Ministry of Education";
-  if (/(job|employment|labour|wage|reservation|quota)/.test(text)) return "Ministry of Labour";
-  if (/(road|highway|transport|vehicle)/.test(text)) return "Ministry of Road Transport";
-  if (/(energy|coal|power|electricity)/.test(text)) return "Ministry of Power";
-  return "Relevant Central / State Ministry";
-}
-
-function inferTimeline(policyText: string): string {
-  const text = (policyText || "").toLowerCase();
-  if (/(pilot|phase|phased|rollout)/.test(text)) return "6-month pilot, then phased expansion";
-  if (/(immediate|urgent|emergency)/.test(text)) return "Rapid rollout; reviews at 3 & 12 months";
-  return "Gradual rollout with periodic reviews";
+  if (!raw) return "Summary not available yet.";
+  const cleaned = raw.replace(/\s+/g, " ").trim();
+  return /[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`;
 }
 
 function normalizeStatus(status: string | undefined, reason: string | undefined): "BENEFITED" | "OPPRESSED" {
   const s = (status || "").toUpperCase();
   const r = (reason || "").toLowerCase();
-  if (s.includes("BENEFIT")) return "BENEFITED";
+  if (s.includes("BENEFIT") && !s.includes("NEGAT")) return "BENEFITED";
   if (s.includes("OPPRESS") || s.includes("HARM") || s.includes("SUFFER") || s.includes("NEGAT")) return "OPPRESSED";
-  if (/(gain|benefit|support|improv|access)/.test(r)) return "BENEFITED";
+  if (/(gain|benefit|support|improv|access|lower tax|relief)/.test(r)) return "BENEFITED";
   return "OPPRESSED";
 }
 
-function inferAffectedGroups(policyText: string, existing: AffectedGroupItem[]): AffectedGroupItem[] {
-  const text = (policyText || "").toLowerCase();
-  const groups: AffectedGroupItem[] = [];
-  const cleanedExisting = (existing || [])
+function normalizeAffectedGroups(existing: AffectedGroupItem[]): AffectedGroupItem[] {
+  return (existing || [])
     .map((g) => ({
       group_name: cleanText(g.group_name, ""),
-      population_impact_percent: cleanText(g.population_impact_percent, "10-20%"),
+      population_impact_percent: cleanText(g.population_impact_percent, ""),
       estimated_population_count: cleanText(g.estimated_population_count, ""),
       status: normalizeStatus(g.status, g.reason),
-      reason: cleanText(g.reason, "Impact depends on execution quality."),
+      reason: cleanText(g.reason, ""),
     }))
-    .filter((g) => g.group_name.length > 2 && !/policy-related|unknown|generic/i.test(g.group_name || ""));
-
-  if (cleanedExisting.length > 0) {
-    return cleanedExisting.slice(0, 8);
-  }
-
-  const add = (
-    group_name: string,
-    status: string,
-    reason: string,
-    population_impact_percent: string,
-    estimated_population_count?: string
-  ) => {
-    groups.push({
-      group_name,
-      status: normalizeStatus(status, reason),
-      reason,
-      population_impact_percent,
-      estimated_population_count,
-    });
-  };
-
-  if (/(farm|agri|kisan|rural)/.test(text)) {
-    add("Farmers", "BENEFITED", "Directly helped by farm policy.", "20-35%", "About 8-10 crore people");
-    add("Urban Consumers", "OPPRESSED", "Prices may rise if farm input costs increase.", "10-18%", "About 45-60 crore people");
-  }
-
-  if (/(reservation|quota|jobs|employment|recruitment)/.test(text)) {
-    add("Reserved Groups", "BENEFITED", "Expanded access to employment opportunities.", "8-20%", "About 25-35 crore people");
-    add("General Category", "OPPRESSED", "Faces tighter seat or job competition.", "12-25%", "About 50-65 crore people");
-    add("Job Seekers", "BENEFITED", "Broader formal hiring pipeline.", "10-15%", "About 30-40 crore people");
-  }
-
-  if (/(tax|gst|levy|duty|revenue)/.test(text)) {
-    add("Middle Class", "OPPRESSED", "Higher indirect or direct tax burden.", "25-40%", "About 12-25 crore people");
-    add("Low-Income Households", "BENEFITED", "Tax revenue may fund targeted welfare.", "20-35%", "About 35-50 crore people");
-    add("High Earners", "OPPRESSED", "Higher contribution to public revenue.", "2-5%", "About 1-3 crore people");
-  }
-
-  if (/(women|child|minorit|sc|st|obc)/.test(text)) {
-    add("Women / Children / Minorities", "BENEFITED", "Directly targeted for support.", "15-45%", "About 60-70 crore people");
-  }
-
-  if (groups.length === 0) {
-    add("Low & Lower-Middle Income", "BENEFITED", "Primary recipients of welfare spending.", "15-30%", "About 40-55 crore people");
-    add("Middle Class", "OPPRESSED", "May absorb incremental fiscal costs.", "10-20%", "About 12-25 crore people");
-    add("Formal & Informal Workers", "BENEFITED", "Improved job market and services.", "8-16%", "About 25-35 crore people");
-  }
-
-  return [...cleanedExisting, ...groups]
-    .reduce((acc: AffectedGroupItem[], cur) => {
-      if (!acc.some((x) => (x.group_name || "").toLowerCase() === (cur.group_name || "").toLowerCase())) {
-        acc.push(cur);
-      }
-      return acc;
-    }, [])
+    .filter((g) => g.group_name.length > 0)
     .slice(0, 8);
 }
 
@@ -444,21 +326,18 @@ export default function SimulateResult({
   const protestScore = Math.max(1, Math.min(10, Math.round(Number(cards.protest_risk?.risk_score_1_to_10 || 5))));
   const risk = riskMeta(protestScore);
   const summaryText = polishSummary(cards.policy_summary?.simple_meaning, results?.policy_text);
-  const totalPeopleImpacted = cleanText(
-    cards.policy_summary?.total_people_impacted_india,
-    inferPopulationEstimate(results?.policy_text || "", cards.affected_groups?.groups?.[0]?.group_name)
-  );
-  const affectedRows = inferAffectedGroups(results?.policy_text || "", cards.affected_groups?.groups || []);
-  const ministry = cleanText(cards.policy_summary?.issuing_ministry, inferMinistry(results?.policy_text || ""));
-  const timelineSummary = cleanText(cards.policy_summary?.implementation_timeline, inferTimeline(results?.policy_text || ""));
+  const totalPeopleImpacted = cleanText(cards.policy_summary?.total_people_impacted_india, "Not estimated");
+  const affectedRows = normalizeAffectedGroups(cards.affected_groups?.groups || []);
+  const ministry = cleanText(cards.policy_summary?.issuing_ministry, "Not estimated");
+  const timelineSummary = cleanText(cards.policy_summary?.implementation_timeline, "Not estimated");
   const infLevel = inflationLevel(cards.economic_impact?.inflation_risk);
 
-  const fdiImpact = cleanText(cards.global_impact?.fdi_impact, "Moderate impact, depends on execution confidence");
-  const tradeImpact = cleanText(cards.global_impact?.trade_balance_impact, "Limited short-term effect; sector-specific over time");
-  const globalPosition = cleanText(cards.global_impact?.india_global_position, "Incremental improvement with disciplined rollout");
-  const compareGlobal = cleanText(cards.global_impact?.comparison_usa_china_eu, "Comparable to mixed international policy outcomes");
-  const imfReaction = cleanText(cards.global_impact?.world_bank_imf_reaction, "Constructive if fiscal sustainability is maintained");
-  const compScore = cleanText(cards.global_impact?.competitiveness_score_change, "+0.2 to +0.8 (scenario range)");
+  const fdiImpact = cleanText(cards.global_impact?.fdi_impact, "Not estimated");
+  const tradeImpact = cleanText(cards.global_impact?.trade_balance_impact, "Not estimated");
+  const globalPosition = cleanText(cards.global_impact?.india_global_position, "Not estimated");
+  const compareGlobal = cleanText(cards.global_impact?.comparison_usa_china_eu, "Not estimated");
+  const imfReaction = cleanText(cards.global_impact?.world_bank_imf_reaction, "Not estimated");
+  const compScore = cleanText(cards.global_impact?.competitiveness_score_change, "Not estimated");
 
   const protestGroups = toStringArray(cards.protest_risk?.likely_protesting_groups);
   const protestCities = toStringArray(cards.protest_risk?.high_risk_states_cities);
@@ -615,7 +494,9 @@ export default function SimulateResult({
           score={cards.affected_groups?.confidence_score}
         >
           <div className="divide-y divide-border/70 border-t border-border/70">
-            {affectedRows.map((item: AffectedGroupItem, idx: number) => {
+            {affectedRows.length === 0 ? (
+              <p className="py-4 text-xs text-muted-foreground">No affected-group breakdown returned yet.</p>
+            ) : affectedRows.map((item: AffectedGroupItem, idx: number) => {
               const normalized = normalizeStatus(item.status, item.reason);
               const isBenefited = normalized === "BENEFITED";
               return (
@@ -635,24 +516,29 @@ export default function SimulateResult({
                       </span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="metric-value text-xs text-muted-foreground">
-                        {item.population_impact_percent}
-                      </span>
+                      {item.population_impact_percent && (
+                        <span className="metric-value text-xs text-muted-foreground">
+                          {item.population_impact_percent}
+                        </span>
+                      )}
                       <span className={isBenefited ? "status-badge-positive" : "status-badge-negative"}>
-                        {isBenefited ? "Benefited" : "Impacted"}
+                        {isBenefited ? "Benefited" : "Negatively Impacted"}
                       </span>
                     </div>
                   </div>
-                  <p className="mt-1 pl-4 text-xs leading-relaxed text-muted-foreground">
-                    {cleanText(item.reason, "Impact depends on execution quality.")}
-                    <span className="mx-1.5 text-border">·</span>
-                    <span className="text-muted-foreground/80">
-                      {cleanText(
-                        item.estimated_population_count,
-                        inferPopulationEstimate(results?.policy_text || "", item.group_name)
+                  {(item.reason || item.estimated_population_count) && (
+                    <p className="mt-1 pl-4 text-xs leading-relaxed text-muted-foreground">
+                      {item.reason}
+                      {item.reason && item.estimated_population_count && (
+                        <span className="mx-1.5 text-border">·</span>
                       )}
-                    </span>
-                  </p>
+                      {item.estimated_population_count && (
+                        <span className="text-muted-foreground/80">
+                          {item.estimated_population_count}
+                        </span>
+                      )}
+                    </p>
+                  )}
                 </div>
               );
             })}
@@ -840,7 +726,7 @@ export default function SimulateResult({
                 <dd className="text-foreground leading-relaxed">
                   {protestGroups.length
                     ? protestGroups.join(", ")
-                    : "Likely opposition and affected cohorts"}
+                    : "None flagged"}
                 </dd>
               </div>
               <div className="py-2.5">
@@ -850,7 +736,7 @@ export default function SimulateResult({
                 <dd className="text-foreground leading-relaxed">
                   {protestCities.length
                     ? protestCities.join(", ")
-                    : "Major urban centers and sensitive districts"}
+                    : "No major hotspot regions flagged"}
                 </dd>
               </div>
               <div className="pt-2.5">
@@ -860,7 +746,7 @@ export default function SimulateResult({
                 <dd className="text-muted-foreground leading-relaxed">
                   {protestCases.length
                     ? protestCases.join(" · ")
-                    : "Farmer protests, quota movements, and subsidy transitions"}
+                    : "No close historical protest precedent retrieved."}
                 </dd>
               </div>
             </dl>

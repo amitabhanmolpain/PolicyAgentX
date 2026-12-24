@@ -63,17 +63,10 @@ const simplifyImpactLabel = (label: string): string => {
   return toTitleCase(clean);
 };
 
-const cleanImpactLine = (line: string): string => {
-  return normalizeDisplayText(line)
-    .replace(/^[\-•→\d.)\s]+/, "")
-    .replace(/\s+/g, " ")
-    .trim();
-};
-
 const parseImpactPairs = (text: string): Array<{ label: string; content: string }> => {
   const rawLines = (text || "")
     .split(/\n+/)
-    .map((l) => l.replace(/^[\-•→*\s]+/, "").trim())
+    .map((l) => l.replace(/^[-•→*\s]+/, "").trim())
     .filter(Boolean);
 
   const pairs: Array<{ label: string; content: string }> = [];
