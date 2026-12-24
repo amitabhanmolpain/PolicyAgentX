@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Flame, RotateCcw, Volume2, VolumeX, Zap } from "lucide-react";
+import { motion } from "framer-motion";
+import { Flame, RotateCcw, Sparkles, Volume2, VolumeX, Zap } from "lucide-react";
 
 type ObstacleType = "cactus" | "cactus-tall" | "cactus-double" | "ptero";
 
@@ -2300,67 +2301,138 @@ export default function DinoLoadingGame() {
         </div>
 
         {gameOver && newBest && (
-          <div
-            className="absolute inset-0 flex items-center justify-center p-3 backdrop-blur-[2px] animate-in fade-in duration-300"
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.3 }}
+            className="absolute inset-0 flex items-center justify-center px-6 py-4 backdrop-blur-[2.5px] overflow-hidden"
             style={{
               background:
-                "radial-gradient(circle at 50% 42%, rgba(251, 191, 36, 0.24) 0%, rgba(16, 13, 8, 0.80) 68%)",
+                "radial-gradient(ellipse 68% 95% at 32% 50%, rgba(251, 191, 36, 0.28) 0%, rgba(20, 14, 6, 0.72) 56%, rgba(8, 10, 18, 0.84) 100%)",
             }}
           >
-            <div className="relative flex flex-col items-center rounded-2xl border border-amber-400/55 bg-[#14110b]/92 px-6 py-4 text-center shadow-[0_0_40px_-8px_rgba(251,191,36,0.45)] min-w-[272px] max-w-[340px] w-full animate-in zoom-in-90 duration-300 overflow-hidden">
-              {/* Spinning golden sunbeam behind trophy */}
-              <div className="relative flex h-16 w-16 items-center justify-center mb-1">
-                <div className="hs-sunburst pointer-events-none absolute -inset-7 rounded-full opacity-90" />
+            {/* Full-bleed golden shimmer floor flare */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-16 opacity-60"
+              style={{
+                background:
+                  "linear-gradient(to top, rgba(251, 191, 36, 0.24), transparent)",
+              }}
+            />
+
+            {/* Spacious horizontal showcase — uses the full wide banner cleanly */}
+            <div className="relative z-10 flex w-full max-w-[660px] flex-col items-center justify-center gap-4 sm:flex-row sm:gap-10">
+              {/* Left hero zone: big floating Nano Banana trophy + rotating sunbeam + expanding rings + twinkling sparkles */}
+              <motion.div
+                initial={{ scale: 0.25, rotate: -18, opacity: 0 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                transition={{ type: "spring", stiffness: 260, damping: 14, delay: 0.08 }}
+                className="relative flex h-28 w-28 sm:h-36 sm:w-36 shrink-0 items-center justify-center"
+              >
+                <div className="hs-sunburst pointer-events-none absolute -inset-12 rounded-full" />
+                <div className="hs-ring-pulse pointer-events-none absolute inset-2 rounded-full border-2 border-amber-300/60" />
+                <div
+                  className="hs-ring-pulse pointer-events-none absolute inset-2 rounded-full border border-yellow-200/45"
+                  style={{ animationDelay: "1.1s" }}
+                />
+
+                {/* Twinkling sparkles orbiting trophy */}
+                <Sparkles
+                  className="hs-sparkle pointer-events-none absolute -top-1 left-2 h-4 w-4 text-yellow-200"
+                  style={{ animationDelay: "0s" }}
+                />
+                <Sparkles
+                  className="hs-sparkle pointer-events-none absolute top-3 -right-1 h-5 w-5 text-amber-300"
+                  style={{ animationDelay: "0.55s" }}
+                />
+                <Sparkles
+                  className="hs-sparkle pointer-events-none absolute bottom-1 left-0 h-3.5 w-3.5 text-emerald-300"
+                  style={{ animationDelay: "1.1s" }}
+                />
+                <Sparkles
+                  className="hs-sparkle pointer-events-none absolute bottom-3 right-1 h-4 w-4 text-yellow-100"
+                  style={{ animationDelay: "1.45s" }}
+                />
+
                 <img
                   src="/dino/trophy.png"
                   alt="Champion trophy"
-                  className="hs-trophy-float relative z-10 h-14 w-auto object-contain select-none"
+                  className="hs-trophy-float relative z-10 h-24 sm:h-32 w-auto object-contain select-none"
                 />
-              </div>
+              </motion.div>
 
-              <p className="hs-gold-text text-xs font-extrabold uppercase tracking-[0.2em]">
-                New High Score!
-              </p>
-
-              <div className="mt-1 flex items-center justify-center gap-2">
-                <span className="text-3xl font-extrabold tabular-nums text-white leading-none">
-                  {displayBestScore}
-                </span>
-                {previousBest > 0 && bestScore > previousBest && (
-                  <span className="inline-flex items-center rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold tabular-nums text-emerald-300">
-                    +{bestScore - previousBest}
+              {/* Right showcase zone: shimmering title, huge animated score roll-up, minimal stats, gleaming CTA */}
+              <div className="flex flex-1 flex-col items-center text-center sm:items-start sm:text-left">
+                <motion.div
+                  initial={{ opacity: 0, x: 18 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ duration: 0.32, delay: 0.16, ease: "easeOut" }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/45 bg-amber-400/15 px-3 py-0.5"
+                >
+                  <Sparkles className="h-3 w-3 text-amber-300" />
+                  <span className="hs-gold-text text-[11px] font-extrabold uppercase tracking-[0.2em]">
+                    New High Score
                   </span>
-                )}
-              </div>
+                </motion.div>
 
-              <div className="mt-2.5 grid w-full grid-cols-3 gap-2 rounded-lg border border-amber-400/20 bg-black/35 px-3 py-2 text-[11px] tabular-nums">
-                <div>
-                  <p className="text-[9px] uppercase tracking-wider text-amber-200/65">Prev Best</p>
-                  <p className="font-semibold text-amber-50">{previousBest}</p>
-                </div>
-                <div>
-                  <p className="text-[9px] uppercase tracking-wider text-amber-200/65">Coins</p>
-                  <p className="font-semibold text-amber-300">{coins}</p>
-                </div>
-                <div>
-                  <p className="text-[9px] uppercase tracking-wider text-amber-200/65">Combo</p>
-                  <p className="font-semibold text-emerald-300">{maxCombo}x</p>
-                </div>
-              </div>
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.86 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ type: "spring", stiffness: 280, damping: 18, delay: 0.24 }}
+                  className="mt-1.5 flex items-baseline gap-3"
+                >
+                  <span
+                    className="font-mono text-5xl sm:text-6xl font-black tabular-nums leading-none text-white"
+                    style={{ textShadow: "0 4px 26px rgba(251, 191, 36, 0.52)" }}
+                  >
+                    {displayBestScore}
+                  </span>
+                  {previousBest > 0 && bestScore > previousBest && (
+                    <span className="inline-flex items-center rounded-full border border-emerald-400/45 bg-emerald-500/20 px-2.5 py-0.5 text-xs font-bold tabular-nums text-emerald-300">
+                      +{bestScore - previousBest}
+                    </span>
+                  )}
+                </motion.div>
 
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  triggerJumpInput();
-                }}
-                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 hover:brightness-105 active:brightness-95 text-slate-950 font-bold text-xs py-2 px-4 transition-all shadow-md"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Play Again
-              </button>
+                <motion.div
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.28, delay: 0.34, ease: "easeOut" }}
+                  className="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs tabular-nums sm:justify-start"
+                >
+                  <span className="text-amber-100/70">
+                    Prev <strong className="font-semibold text-white">{previousBest}</strong>
+                  </span>
+                  <span className="text-amber-300/40" aria-hidden="true">·</span>
+                  <span className="text-amber-100/70">
+                    Coins <strong className="font-semibold text-amber-300">{coins}</strong>
+                  </span>
+                  <span className="text-amber-300/40" aria-hidden="true">·</span>
+                  <span className="text-amber-100/70">
+                    Max Combo <strong className="font-semibold text-emerald-300">{maxCombo}x</strong>
+                  </span>
+                </motion.div>
+
+                <motion.button
+                  type="button"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.97 }}
+                  transition={{ duration: 0.26, delay: 0.42, ease: "easeOut" }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerJumpInput();
+                  }}
+                  className="hs-btn-shine mt-4 inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 px-6 py-2.5 text-xs font-extrabold uppercase tracking-[0.08em] text-slate-950 shadow-[0_6px_22px_-4px_rgba(251,191,36,0.65)] transition-shadow hover:shadow-[0_8px_28px_-2px_rgba(251,191,36,0.8)]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Play Again
+                </motion.button>
+              </div>
             </div>
-          </div>
+          </motion.div>
         )}
 
         {gameOver && !newBest && (
