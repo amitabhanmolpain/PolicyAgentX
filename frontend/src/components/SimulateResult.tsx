@@ -279,6 +279,41 @@ function toStringArray(value: unknown): string[] {
   return [];
 }
 
+function shortParamLabel(keyOrLabel: string): string {
+  const s = keyOrLabel.toLowerCase();
+  if (s.includes("economic") || s.includes("livelihood")) return "Income & jobs";
+  if (s.includes("targeted") || s.includes("harm") || s.includes("direction")) return "Who is hurt";
+  if (s.includes("mobiliz")) return "Can organize";
+  if (s.includes("identity") || s.includes("constitution") || s.includes("communal")) return "Identity & rights";
+  if (s.includes("geographic") || s.includes("rollout") || s.includes("concentrat")) return "Region focus";
+  if (s.includes("consult") || s.includes("trust")) return "Trust gap";
+  if (s.includes("precedent") || s.includes("historical")) return "Past protests";
+  return keyOrLabel.replace(/\s*\(\d+%\)\s*/g, "").trim();
+}
+
+function cleanPrecedent(raw: string): string {
+  const text = (raw || "").trim();
+  if (!text) return "";
+  // Extract readable filename from [ ... | SRC=Foo_Bar_2024.pdf ] if present
+  const srcMatch = text.match(/SRC=([^\]|\s]+)/i);
+  const srcLabel = srcMatch
+    ? srcMatch[1]
+        .replace(/\.pdf$/i, "")
+        .replace(/\.txt$/i, "")
+        .replace(/[_-]+/g, " ")
+        .trim()
+    : "";
+  // Strip raw bracket metadata tags like [SIM=0.45 | CATEGORY=... | SRC=...]
+  const body = text
+    .replace(/\[[^\]]*(?:SIM=|CATEGORY=|SEVERITY=|HIGHLIGHT=|SRC=)[^\]]*\]/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const snippet = body.length > 96 ? `${body.slice(0, 93).replace(/\s+\S*$/, "")}…` : body;
+  if (srcLabel && snippet) return `${srcLabel}: ${snippet}`;
+  return snippet || srcLabel;
+}
+
 function ReportCard({
   icon: Icon,
   title,
@@ -403,11 +438,14 @@ export default function SimulateResult({
 
   const protestGroups = toStringArray(cards.protest_risk?.likely_protesting_groups);
   const protestCities = toStringArray(cards.protest_risk?.high_risk_states_cities);
-  const protestCases = toStringArray(cards.protest_risk?.historical_similar_protests);
+  const protestCases = toStringArray(cards.protest_risk?.historical_similar_protests)
+    .map(cleanPrecedent)
+    .filter(Boolean)
+    .slice(0, 3);
   const protestParams = Array.isArray(cards.protest_risk?.parameter_breakdown)
     ? cards.protest_risk.parameter_breakdown
     : [];
-  const protestTriggers = toStringArray(cards.protest_risk?.key_triggers);
+  const protestTriggers = toStringArray(cards.protest_risk?.key_triggers).slice(0, 4);
   const protestVerdict = cards.protest_risk?.verdict;
   const protestProb =
     typeof cards.protest_risk?.protest_probability === "number"
@@ -724,7 +762,6 @@ export default function SimulateResult({
         <LoadingReportCard
           icon={ShieldAlert}
           title="Protest Risk"
-          subtitle="Social friction & precedent scan"
           variant="kpis"
         />
       ),
@@ -732,126 +769,132 @@ export default function SimulateResult({
         <ReportCard
           icon={ShieldAlert}
           title="Protest Risk"
-          subtitle="Social friction & precedent scan"
+          subtitle="Simple risk summary"
           score={cards.protest_risk?.confidence_score}
         >
-          <div className="border-t border-border/70 pt-4">
-            <div className="flex items-end justify-between gap-4 mb-2">
-              <div className="flex items-baseline gap-2">
-                <span className={`metric-value text-4xl font-semibold leading-none ${risk.textClass}`}>
-                  {protestScore}
-                </span>
-                <span className="metric-value text-sm text-muted-foreground">/ 10</span>
-                {protestProb !== null && (
-                  <span className="metric-value text-xs text-muted-foreground ml-1">
-                    ({protestProb}% likelihood)
+          <div className="border-t border-border/70 pt-4 space-y-4">
+            {/* Score + verdict */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-baseline gap-1.5">
+                  <span className={`metric-value text-4xl font-semibold leading-none ${risk.textClass}`}>
+                    {protestScore}
                   </span>
-                )}
+                  <span className="metric-value text-sm text-muted-foreground">/ 10</span>
+                  {protestProb !== null && (
+                    <span className="metric-value text-xs text-muted-foreground ml-1.5">
+                      {protestProb}%
+                    </span>
+                  )}
+                </div>
+                <span className={risk.badgeClass}>
+                  {willProtest === true
+                    ? "Likely"
+                    : willProtest === false
+                      ? "Unlikely"
+                      : risk.label}
+                </span>
               </div>
-              <span className={risk.badgeClass}>
-                {willProtest === true
-                  ? "Protest Likely"
-                  : willProtest === false
-                    ? "Protest Unlikely"
-                    : risk.label}
-              </span>
-            </div>
 
-            {protestVerdict && (
-              <p className="text-xs text-foreground/85 mb-3">{protestVerdict}</p>
-            )}
+              {protestVerdict && (
+                <p className="text-xs text-foreground/90">{protestVerdict}</p>
+              )}
 
-            {/* 10-step discrete gauge */}
-            <div className="grid grid-cols-10 gap-1 mb-4" role="img" aria-label={`Protest risk ${protestScore} out of 10`}>
-              {Array.from({ length: 10 }).map((_, i) => {
-                const filled = i < protestScore;
-                const segColor =
-                  i >= 7 ? "bg-destructive" : i >= 3 ? "bg-warning" : "bg-success";
-                return (
-                  <span
-                    key={i}
-                    className={`h-2 rounded-[2px] transition-colors ${
-                      filled ? segColor : "bg-secondary"
-                    }`}
-                  />
-                );
-              })}
-            </div>
-
-            {/* Real 7-parameter breakdown */}
-            {protestParams.length > 0 && (
-              <div className="mb-4 space-y-2 border-t border-border/60 pt-3.5">
-                <p className="text-[11px] font-medium text-muted-foreground mb-2">
-                  Weighted parameter breakdown
-                </p>
-                {protestParams.map((p) => {
-                  const barTone =
-                    p.score >= 7 ? "bg-destructive" : p.score >= 4 ? "bg-warning" : "bg-success";
+              {/* 10-step gauge */}
+              <div className="grid grid-cols-10 gap-1 pt-0.5" role="img" aria-label={`Protest risk ${protestScore} out of 10`}>
+                {Array.from({ length: 10 }).map((_, i) => {
+                  const filled = i < protestScore;
+                  const segColor =
+                    i >= 7 ? "bg-destructive" : i >= 3 ? "bg-warning" : "bg-success";
                   return (
-                    <div key={p.key} className="space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="text-foreground/90 truncate">
-                          {p.label}
-                          <span className="text-muted-foreground/70 ml-1">({p.weight}%)</span>
-                        </span>
-                        <span className="metric-value font-medium text-foreground shrink-0">
-                          {p.score}/10
-                        </span>
-                      </div>
-                      <div className="h-1 w-full overflow-hidden rounded-full bg-secondary">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${barTone}`}
-                          style={{ width: `${Math.max(0, Math.min(100, p.score * 10))}%` }}
-                        />
-                      </div>
-                    </div>
+                    <span
+                      key={i}
+                      className={`h-1.5 rounded-[2px] ${filled ? segColor : "bg-secondary"}`}
+                    />
                   );
                 })}
               </div>
+            </div>
+
+            {/* Clean short risk-factor bars */}
+            {protestParams.length > 0 && (
+              <div className="space-y-2 border-t border-border/60 pt-3.5">
+                <p className="text-[11px] font-medium text-muted-foreground">Risk factors</p>
+                <div className="space-y-2">
+                  {protestParams.map((p) => {
+                    const barTone =
+                      p.score >= 7 ? "bg-destructive" : p.score >= 4 ? "bg-warning" : "bg-success";
+                    return (
+                      <div key={p.key} className="grid grid-cols-[120px_1fr_32px] items-center gap-2.5 text-[11px]">
+                        <span className="text-foreground/90 truncate">
+                          {shortParamLabel(p.label || p.key)}
+                        </span>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${barTone}`}
+                            style={{ width: `${Math.max(0, Math.min(100, p.score * 10))}%` }}
+                          />
+                        </div>
+                        <span className="metric-value text-right font-medium text-foreground">
+                          {p.score}/10
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
-            <dl className="divide-y divide-border/60 text-xs">
+            {/* Simple scannable points */}
+            <ul className="space-y-3 border-t border-border/60 pt-3.5 text-xs">
               {protestTriggers.length > 0 && (
-                <div className="py-2.5">
-                  <dt className="text-[11px] font-medium text-muted-foreground mb-1">
-                    Key triggers
-                  </dt>
-                  <dd className="text-foreground leading-relaxed">
-                    {protestTriggers.join(" · ")}
-                  </dd>
-                </div>
+                <li className="space-y-1">
+                  <p className="text-[11px] font-medium text-muted-foreground">Triggers</p>
+                  <ul className="list-disc pl-4 space-y-0.5 text-foreground/90">
+                    {protestTriggers.map((t, i) => (
+                      <li key={i}>{t}</li>
+                    ))}
+                  </ul>
+                </li>
               )}
-              <div className="py-2.5">
-                <dt className="text-[11px] font-medium text-muted-foreground mb-1">
-                  At-risk groups
-                </dt>
-                <dd className="text-foreground leading-relaxed">
-                  {protestGroups.length
-                    ? protestGroups.join(", ")
-                    : "None flagged"}
-                </dd>
-              </div>
-              <div className="py-2.5">
-                <dt className="text-[11px] font-medium text-muted-foreground mb-1">
-                  Hotspot regions
-                </dt>
-                <dd className="text-foreground leading-relaxed">
-                  {protestCities.length
-                    ? protestCities.join(", ")
-                    : "No major hotspot regions flagged"}
-                </dd>
-              </div>
-              <div className="pt-2.5">
-                <dt className="text-[11px] font-medium text-muted-foreground mb-1">
-                  Historical precedents
-                </dt>
-                <dd className="text-muted-foreground leading-relaxed">
-                  {protestCases.length
-                    ? protestCases.join(" · ")
-                    : "No close historical protest precedent retrieved."}
-                </dd>
-              </div>
-            </dl>
+
+              <li className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-muted-foreground">Groups</span>
+                <div className="flex flex-wrap justify-end gap-1.5">
+                  {protestGroups.length ? (
+                    protestGroups.map((g, i) => (
+                      <span key={i} className="status-badge-neutral">{g}</span>
+                    ))
+                  ) : (
+                    <span className="text-muted-foreground">None</span>
+                  )}
+                </div>
+              </li>
+
+              <li className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-muted-foreground">Regions</span>
+                <div className="flex flex-wrap justify-end gap-1.5">
+                  {protestCities.length ? (
+                    protestCities.map((c, i) => (
+                      <span key={i} className="status-badge-neutral">{c}</span>
+                    ))
+                  ) : (
+                    <span className="text-muted-foreground">None</span>
+                  )}
+                </div>
+              </li>
+
+              {protestCases.length > 0 && (
+                <li className="space-y-1 pt-0.5">
+                  <p className="text-[11px] font-medium text-muted-foreground">Past cases</p>
+                  <ul className="list-disc pl-4 space-y-1 text-muted-foreground leading-snug">
+                    {protestCases.map((c, i) => (
+                      <li key={i}>{c}</li>
+                    ))}
+                  </ul>
+                </li>
+              )}
+            </ul>
           </div>
         </ReportCard>
       ),
