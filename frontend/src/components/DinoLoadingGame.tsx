@@ -14,6 +14,7 @@ interface Obstacle {
   phase: number;
   scored: boolean;
   nearMissed: boolean;
+  warned?: boolean;
 }
 
 interface Coin {
@@ -61,6 +62,7 @@ interface Afterimage {
   sy: number;
   alpha: number;
   tint: string;
+  frameIdx: number;
 }
 
 interface ShootingStar {
@@ -90,11 +92,13 @@ interface Scarfpnt {
 
 interface Sprites {
   backdrop: HTMLImageElement;
-  dino: HTMLImageElement;
+  dinoFrames: HTMLImageElement[];
   cactus: HTMLImageElement;
   ptero: HTMLImageElement;
   coin: HTMLImageElement;
 }
+
+const RUN_CYCLE_ORDER = [0, 1, 2, 1] as const; // Contact -> Passing -> Leap -> Passing
 
 const WORLD_WIDTH = 920;
 const WORLD_HEIGHT = 250;
@@ -190,7 +194,12 @@ export default function DinoLoadingGame() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const audioBusRef = useRef<GainNode | null>(null);
+  const noiseBufferRef = useRef<AudioBuffer | null>(null);
   const spritesRef = useRef<Sprites | null>(null);
+  const animTimerRef = useRef(0);
+  const animStepRef = useRef(0);
+  const activeDinoFrameRef = useRef(0);
 
   // Core simulation refs (mutated inside rAF — zero React churn)
   const lastTimeRef = useRef(0);
@@ -274,7 +283,27 @@ export default function DinoLoadingGame() {
     if (mutedRef.current) return null;
     try {
       if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
-        audioCtxRef.current = new AudioContext();
+        const ctx = new AudioContext();
+        audioCtxRef.current = ctx;
+
+        // Dynamics compressor + master bus keeps layered SFX punchy without clipping
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -16;
+        comp.ratio.value = 6;
+        const master = ctx.createGain();
+        master.gain.value = 0.72;
+        comp.connect(master);
+        master.connect(ctx.destination);
+        audioBusRef.current = comp as unknown as GainNode;
+
+        // Reusable 1s white-noise buffer for footsteps, whooshes, jetpack, slams & crashes
+        const len = ctx.sampleRate;
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        noiseBufferRef.current = buf;
       }
       if (audioCtxRef.current.state === "suspended") {
         void audioCtxRef.current.resume();
@@ -289,12 +318,13 @@ export default function DinoLoadingGame() {
     freq: number,
     durationMs: number,
     type: OscillatorType,
-    gain = 0.03,
+    gain = 0.09,
     glideTo?: number,
     delaySec = 0,
   ) => {
     const ctx = getAudioCtx();
-    if (!ctx) return;
+    const out = audioBusRef.current || ctx?.destination;
+    if (!ctx || !out) return;
     const start = ctx.currentTime + delaySec;
     const dur = durationMs / 1000;
     const osc = ctx.createOscillator();
@@ -305,38 +335,124 @@ export default function DinoLoadingGame() {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, glideTo), start + dur);
     }
     g.gain.setValueAtTime(0.0001, start);
-    g.gain.exponentialRampToValueAtTime(gain, start + 0.01);
+    g.gain.exponentialRampToValueAtTime(gain, start + 0.009);
     g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(out);
     osc.start(start);
-    osc.stop(start + dur + 0.02);
+    osc.stop(start + dur + 0.025);
+  };
+
+  const playNoise = (
+    durationMs: number,
+    filterFreq: number,
+    filterType: BiquadFilterType = "bandpass",
+    gain = 0.08,
+    glideFreqTo?: number,
+    delaySec = 0,
+    q = 1.4,
+  ) => {
+    const ctx = getAudioCtx();
+    const out = audioBusRef.current || ctx?.destination;
+    const buf = noiseBufferRef.current;
+    if (!ctx || !out || !buf) return;
+    const start = ctx.currentTime + delaySec;
+    const dur = durationMs / 1000;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.Q.value = q;
+    filter.frequency.setValueAtTime(filterFreq, start);
+    if (glideFreqTo) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(60, glideFreqTo), start + dur);
+    }
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.exponentialRampToValueAtTime(gain, start + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(out);
+    src.start(start, Math.random() * 0.4, dur + 0.02);
   };
 
   const sfx = {
+    footstep: (heavy = false) => {
+      const jitter = 0.9 + Math.random() * 0.2;
+      playTone((heavy ? 95 : 112) * jitter, 42, "triangle", heavy ? 0.065 : 0.045, 48);
+      playNoise(34, (heavy ? 540 : 680) * jitter, "bandpass", heavy ? 0.045 : 0.032, 320, 0, 1.1);
+    },
     jump: () => {
-      playTone(300, 110, "triangle", 0.032, 620);
-      playTone(460, 75, "sine", 0.016, 760, 0.02);
+      playTone(240, 145, "triangle", 0.11, 610);
+      playTone(360, 105, "sine", 0.055, 840, 0.025);
+      playNoise(90, 900, "bandpass", 0.055, 2200, 0, 1.0);
     },
     boost: () => {
-      playTone(520, 130, "sawtooth", 0.018, 1080);
-      playTone(880, 95, "triangle", 0.022, 1360, 0.025);
+      playNoise(210, 1400, "bandpass", 0.13, 420, 0, 0.9);
+      playTone(380, 180, "sawtooth", 0.06, 980);
+      playTone(760, 140, "triangle", 0.085, 1420, 0.025);
     },
-    slam: () => playTone(165, 110, "triangle", 0.045, 56),
+    dive: () => {
+      playTone(620, 130, "triangle", 0.075, 170);
+      playNoise(100, 1800, "highpass", 0.05, 500, 0, 0.9);
+    },
+    duck: () => {
+      playNoise(75, 1200, "bandpass", 0.05, 480, 0, 1.2);
+    },
+    slam: () => {
+      playTone(135, 170, "sine", 0.19, 36);
+      playTone(90, 120, "triangle", 0.11, 32);
+      playNoise(140, 620, "lowpass", 0.14, 140, 0, 0.8);
+    },
     coin: (comboLevel: number) => {
-      const pitch = 680 + Math.min(comboLevel - 1, 5) * 95;
-      playTone(pitch, 75, "sine", 0.024, pitch * 1.25);
-      playTone(pitch * 1.5, 90, "triangle", 0.018, pitch * 1.75, 0.045);
+      const pentatonic = [1046.5, 1174.7, 1318.5, 1568.0, 1760.0, 2093.0];
+      const base = pentatonic[Math.min(Math.max(0, comboLevel - 1), pentatonic.length - 1)];
+      playTone(base, 85, "sine", 0.1, base * 1.04);
+      playTone(base * 1.5, 140, "triangle", 0.085, base * 1.52, 0.042);
     },
-    nearMiss: () => playTone(760, 70, "triangle", 0.022, 1180),
+    boostRecharge: () => {
+      playTone(880, 110, "triangle", 0.09, 1174.7, 0);
+      playTone(1318.5, 160, "sine", 0.09, 1760, 0.045);
+    },
+    nearMiss: () => {
+      playNoise(110, 1800, "bandpass", 0.075, 420, 0, 2.2);
+      playTone(987.8, 95, "triangle", 0.085, 1318.5, 0.02);
+    },
+    fever: () => {
+      playTone(523.25, 160, "triangle", 0.095, 523.25, 0);
+      playTone(659.25, 160, "triangle", 0.095, 659.25, 0.055);
+      playTone(783.99, 200, "triangle", 0.105, 1046.5, 0.11);
+      playNoise(150, 1500, "highpass", 0.04, 3000, 0.05);
+    },
+    warn: () => {
+      playTone(880, 55, "square", 0.032, 920, 0);
+      playTone(1175, 65, "square", 0.036, 1220, 0.075);
+    },
     milestone: () => {
-      playTone(587, 80, "triangle", 0.022, 740, 0);
-      playTone(740, 80, "triangle", 0.022, 880, 0.07);
-      playTone(1046, 150, "triangle", 0.026, 1245, 0.14);
+      playTone(587.3, 90, "triangle", 0.095, 587.3, 0);
+      playTone(739.9, 90, "triangle", 0.095, 739.9, 0.065);
+      playTone(880.0, 90, "triangle", 0.095, 880.0, 0.13);
+      playTone(1174.7, 220, "triangle", 0.11, 1220, 0.195);
+    },
+    newBest: () => {
+      playTone(523.25, 100, "triangle", 0.1, 523.25, 0);
+      playTone(659.25, 100, "triangle", 0.1, 659.25, 0.07);
+      playTone(783.99, 100, "triangle", 0.1, 783.99, 0.14);
+      playTone(1046.5, 280, "triangle", 0.12, 1080, 0.21);
     },
     hit: () => {
-      playTone(210, 170, "sawtooth", 0.042, 72);
-      playTone(125, 190, "square", 0.026, 48, 0.03);
+      playTone(170, 220, "sawtooth", 0.14, 48);
+      playTone(95, 240, "sine", 0.18, 34);
+      playNoise(210, 950, "lowpass", 0.16, 160, 0, 0.7);
+      playTone(420, 240, "triangle", 0.065, 130, 0.09);
+    },
+    start: () => {
+      playTone(523.25, 75, "triangle", 0.085, 659.25, 0);
+      playTone(783.99, 110, "triangle", 0.09, 1046.5, 0.06);
     },
   };
 
@@ -502,7 +618,7 @@ export default function DinoLoadingGame() {
     getAudioCtx();
     if (gameOverRef.current) {
       resetGame();
-      sfx.milestone();
+      sfx.start();
       return;
     }
     jumpHeldRef.current = true;
@@ -546,7 +662,11 @@ export default function DinoLoadingGame() {
     };
     spritesRef.current = {
       backdrop: makeImg("/dino/backdrop.jpg"),
-      dino: makeImg("/dino/dino-run.png"),
+      dinoFrames: [
+        makeImg("/dino/dino-run-1.png"),
+        makeImg("/dino/dino-run-2.png"),
+        makeImg("/dino/dino-run-3.png"),
+      ],
       cactus: makeImg("/dino/cactus.png"),
       ptero: makeImg("/dino/pterodactyl.png"),
       coin: makeImg("/dino/coin.png"),
@@ -563,12 +683,16 @@ export default function DinoLoadingGame() {
       } else if (e.code === "ArrowDown" || e.code === "KeyS") {
         e.preventDefault();
         if (gameOverRef.current) return;
+        if (!duckingRef.current && groundedRef.current) {
+          sfx.duck();
+        }
         duckingRef.current = true;
         if (!groundedRef.current && !fastFallingRef.current) {
           fastFallingRef.current = true;
           dinoVYRef.current = Math.max(dinoVYRef.current, FAST_FALL_VELOCITY);
           squashXRef.current = 0.78;
           squashYRef.current = 1.28;
+          sfx.dive();
           spawnBurst(DINO_X + 38, GROUND_Y - dinoYRef.current - 28, 8, "#38BDF8", 40, 140, 2, 4, -80, Math.PI, -Math.PI / 2, "spark");
         }
       }
@@ -1191,16 +1315,17 @@ export default function DinoLoadingGame() {
         }
       }
 
-      // 6. Dino afterimage ghost trail (boost / slam / fever!)
+      // 6. Dino afterimage ghost trail (boost / slam / fever!) matching active animation frame
       for (const g of ghostsRef.current) {
-        if (!sprites?.dino.complete || sprites.dino.naturalWidth === 0) continue;
+        const gf = sprites?.dinoFrames[g.frameIdx] || sprites?.dinoFrames[0];
+        if (!gf || !gf.complete || gf.naturalWidth === 0) continue;
         ctx.save();
         ctx.globalAlpha = g.alpha * 0.42;
         ctx.translate(g.x + g.w * 0.48, g.y + g.h);
         ctx.rotate(g.tilt);
         ctx.scale(g.sx, g.sy);
         ctx.filter = g.tint;
-        ctx.drawImage(sprites.dino, -g.w * 0.48, -g.h, g.w, g.h);
+        ctx.drawImage(gf, -g.w * 0.48, -g.h, g.w, g.h);
         ctx.restore();
       }
 
@@ -1270,8 +1395,10 @@ export default function DinoLoadingGame() {
       ctx.transform(1, 0, shearX, 1, 0, 0);
       ctx.scale(squashXRef.current, squashYRef.current);
 
-      if (sprites?.dino.complete && sprites.dino.naturalWidth > 0) {
-        ctx.drawImage(sprites.dino, -dinoBox.drawW * 0.48, -dinoBox.drawH, dinoBox.drawW, dinoBox.drawH);
+      const activeFrame =
+        sprites?.dinoFrames[activeDinoFrameRef.current] || sprites?.dinoFrames[0];
+      if (activeFrame && activeFrame.complete && activeFrame.naturalWidth > 0) {
+        ctx.drawImage(activeFrame, -dinoBox.drawW * 0.48, -dinoBox.drawH, dinoBox.drawW, dinoBox.drawH);
       } else {
         ctx.fillStyle = "#2dd4bf";
         ctx.fillRect(-dinoBox.drawW * 0.48, -dinoBox.drawH, dinoBox.drawW, dinoBox.drawH);
@@ -1517,6 +1644,31 @@ export default function DinoLoadingGame() {
           }
         }
 
+        // Multi-frame Nano Banana running animation cycle synced to runSpeed + footstep Foley!
+        if (groundedRef.current) {
+          if (duckingRef.current) {
+            activeDinoFrameRef.current = 1; // Compact tucked pose for aerodynamic crouch-slide
+          } else {
+            const fps = 8.5 + ((runSpeed - BASE_SPEED) / (MAX_SPEED - BASE_SPEED)) * 7;
+            animTimerRef.current += delta;
+            if (animTimerRef.current >= 1 / fps) {
+              animTimerRef.current -= 1 / fps;
+              animStepRef.current = (animStepRef.current + 1) % RUN_CYCLE_ORDER.length;
+              const nextFrame = RUN_CYCLE_ORDER[animStepRef.current];
+              activeDinoFrameRef.current = nextFrame;
+              // Sync crisp footstep sound right on each ground-contact stride frame!
+              if (nextFrame === 0) {
+                sfx.footstep(false);
+              } else if (nextFrame === 1 && animStepRef.current === 3) {
+                sfx.footstep(true);
+              }
+            }
+          }
+        } else {
+          // Dynamic stretched leap pose mid-air
+          activeDinoFrameRef.current = dinoVYRef.current > 240 ? 1 : 2;
+        }
+
         // Dynamic flowing scarf simulation anchored to Dino's neck
         const dinoBox = getDinoBox();
         const anchorX = dinoBox.drawX + (duckingRef.current && groundedRef.current ? 50 : 42);
@@ -1560,6 +1712,7 @@ export default function DinoLoadingGame() {
                 : comboRef.current >= 3
                   ? "sepia(1) saturate(3) hue-rotate(-15deg)"
                   : "brightness(1.25)",
+              frameIdx: activeDinoFrameRef.current,
             });
           }
         }
@@ -1589,6 +1742,10 @@ export default function DinoLoadingGame() {
           obs.x -= runSpeed * delta;
           if (obs.type === "ptero") {
             obs.y = obs.baseY + Math.sin(elapsedRef.current * 4.5 + obs.phase) * 7.5;
+            if (!obs.warned && obs.x > WORLD_WIDTH && obs.x < WORLD_WIDTH + 150) {
+              obs.warned = true;
+              sfx.warn();
+            }
           } else if (Math.random() < delta * 2.4) {
             // Subtle rising crimson energy sparks off crystal cacti
             particlesRef.current.push({
@@ -1656,10 +1813,11 @@ export default function DinoLoadingGame() {
               airBoostsRef.current = 1;
               boostRechargeFlashRef.current = 1;
               spawnFloat(c.x, c.y - 16, "BOOST!", "#38BDF8", 1.1);
+              sfx.boostRecharge();
             } else {
               spawnFloat(c.x, c.y - 10, `+${bonus}`, "#FDE047", 0.98);
+              sfx.coin(comboRef.current);
             }
-            sfx.coin(comboRef.current);
           }
         }
 
@@ -1684,6 +1842,7 @@ export default function DinoLoadingGame() {
             const verticalGap = Math.min(Math.abs(oTop - dinoBox.bottom), Math.abs(dinoBox.top - oBottom));
             if (verticalGap < 30 && !obs.nearMissed) {
               obs.nearMissed = true;
+              const prevCombo = comboRef.current;
               comboRef.current = Math.min(5, comboRef.current + 1);
               maxComboRef.current = Math.max(maxComboRef.current, comboRef.current);
               comboTimerRef.current = COMBO_DURATION;
@@ -1698,7 +1857,11 @@ export default function DinoLoadingGame() {
               );
               spawnRing(dinoBox.left + 20, dinoBox.bottom - 6, 8, "#34D399", 0.34);
               spawnBurst(dinoBox.left + 20, dinoBox.bottom, 10, "#34D399", 55, 165, 2, 4, 140, Math.PI * 2, 0, "spark");
-              sfx.nearMiss();
+              if (prevCombo < 3 && comboRef.current >= 3) {
+                sfx.fever();
+              } else {
+                sfx.nearMiss();
+              }
             }
           }
         }
@@ -1740,6 +1903,7 @@ export default function DinoLoadingGame() {
             beatBestRef.current = true;
             milestoneWaveRef.current = 1;
             spawnFloat(WORLD_WIDTH / 2, 84, "NEW BEST!", "#34D399", 1.2);
+            sfx.newBest();
           }
 
           hudSyncTimerRef.current += delta;
