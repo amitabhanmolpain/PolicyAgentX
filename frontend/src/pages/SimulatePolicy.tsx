@@ -174,6 +174,15 @@ const STRONG_SINGLE_TERMS = new Set([
   "reservation", "quota", "ban", "waiver", "pension", "tariff", "toll",
 ]);
 
+const isPlayGameCommand = (text: string): boolean => {
+  const normalized = (text || "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/^[.!?,"'\s]+|[.!?,"'\s]+$/g, "");
+  return normalized === "take some time";
+};
+
 function isNonPolicyPrompt(text: string): boolean {
   const cleaned = (text || "").trim().toLowerCase().replace(/\s+/g, " ").replace(/^[?!.,;:\s]+|[?!.,;:\s]+$/g, "");
   if (!cleaned) return true;
@@ -246,6 +255,7 @@ export const SimulatePolicyPage = () => {
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [attachedDoc, setAttachedDoc] = useState<(AttachedDocument & { text: string }) | null>(null);
   const [showResults, setShowResults] = useState(false);
+  const [gameOnlyMode, setGameOnlyMode] = useState(false);
   const [, setShowIndiaWarning] = useState(false);
   const [hasControversialPolicy, setHasControversialPolicy] = useState(false);
   const [dismissedResultAlert, setDismissedResultAlert] = useState(false);
@@ -422,6 +432,7 @@ export const SimulatePolicyPage = () => {
       },
     ]);
     setShowResults(false);
+    setGameOnlyMode(false);
     setApiResults(null);
     setStreamReadySections(undefined);
     setStreamProgress(0);
@@ -489,8 +500,20 @@ export const SimulatePolicyPage = () => {
 
     const userMsg: Message = { id: Date.now().toString(), role: "user", content: displayMessage };
 
+    // Secret standalone game mode: ONLY the exact phrase "take some time" opens the game with no policy shown
+    if (!docSnapshot && isPlayGameCommand(trimmed)) {
+      setShowResults(false);
+      setApiResults(null);
+      setDismissedResultAlert(false);
+      setLoading(false);
+      setGameOnlyMode(true);
+      setMessages([userMsg]);
+      return;
+    }
+
     // Immediately block non-policy text inputs before starting loading, Dino game, or API calls
     if (!docSnapshot && isNonPolicyPrompt(trimmed)) {
+      setGameOnlyMode(false);
       const blockedMsg: Message = {
         id: `blocked-${Date.now()}`,
         role: "assistant",
@@ -501,6 +524,7 @@ export const SimulatePolicyPage = () => {
       return;
     }
 
+    setGameOnlyMode(false);
     setAttachedDoc(null);
     setShowResults(false);
     setDismissedResultAlert(false);
@@ -994,15 +1018,30 @@ export const SimulatePolicyPage = () => {
           </AnimatePresence>
 
           <AnimatePresence>
-            {loading && !showResults && (
+            {((loading && !showResults) || gameOnlyMode) && (
               <motion.div
                 key="dino-loading-game"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.2 }}
-                className="rounded-lg border border-border bg-card p-5"
+                className="relative rounded-lg border border-border bg-card p-5"
               >
+                {gameOnlyMode && !loading && (
+                  <div className="mb-3 flex items-center justify-between border-b border-border/70 pb-2.5">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Break mode · Take some time
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setGameOnlyMode(false)}
+                      aria-label="Close game"
+                      className="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
                 <DinoLoadingGame />
               </motion.div>
             )}
