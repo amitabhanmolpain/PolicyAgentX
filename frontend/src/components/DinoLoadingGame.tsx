@@ -286,17 +286,46 @@ export default function DinoLoadingGame() {
         const ctx = new AudioContext();
         audioCtxRef.current = ctx;
 
-        // Dynamics compressor + master bus keeps layered SFX punchy without clipping
-        const comp = ctx.createDynamicsCompressor();
-        comp.threshold.value = -16;
-        comp.ratio.value = 6;
-        const master = ctx.createGain();
-        master.gain.value = 0.72;
-        comp.connect(master);
-        master.connect(ctx.destination);
-        audioBusRef.current = comp as unknown as GainNode;
+        // Warm master bus: gentle low-pass warmth + subtle slapback room echo + soft limiter
+        const input = ctx.createGain();
+        input.gain.value = 1.0;
 
-        // Reusable 1s white-noise buffer for footsteps, whooshes, jetpack, slams & crashes
+        const warmth = ctx.createBiquadFilter();
+        warmth.type = "lowpass";
+        warmth.frequency.value = 3600;
+        warmth.Q.value = 0.7;
+
+        const delay = ctx.createDelay(0.4);
+        delay.delayTime.value = 0.092;
+        const feedback = ctx.createGain();
+        feedback.gain.value = 0.22;
+        const wet = ctx.createGain();
+        wet.gain.value = 0.16;
+
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -8;
+        limiter.knee.value = 14;
+        limiter.ratio.value = 4;
+
+        const master = ctx.createGain();
+        master.gain.value = 0.42;
+
+        // Dry path
+        input.connect(warmth);
+        warmth.connect(limiter);
+
+        // Subtle room echo path (makes coins & chimes sparkle cleanly)
+        warmth.connect(delay);
+        delay.connect(feedback);
+        feedback.connect(delay);
+        delay.connect(wet);
+        wet.connect(limiter);
+
+        limiter.connect(master);
+        master.connect(ctx.destination);
+        audioBusRef.current = input;
+
+        // Soft white-noise buffer for gentle air whooshes & cushiony landing puffs
         const len = ctx.sampleRate;
         const buf = ctx.createBuffer(1, len, ctx.sampleRate);
         const data = buf.getChannelData(0);
@@ -317,10 +346,11 @@ export default function DinoLoadingGame() {
   const playTone = (
     freq: number,
     durationMs: number,
-    type: OscillatorType,
-    gain = 0.09,
+    type: OscillatorType = "sine",
+    gain = 0.1,
     glideTo?: number,
     delaySec = 0,
+    attackSec = 0.012,
   ) => {
     const ctx = getAudioCtx();
     const out = audioBusRef.current || ctx?.destination;
@@ -332,25 +362,25 @@ export default function DinoLoadingGame() {
     osc.type = type;
     osc.frequency.setValueAtTime(freq, start);
     if (glideTo) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, glideTo), start + dur);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(24, glideTo), start + dur * 0.88);
     }
     g.gain.setValueAtTime(0.0001, start);
-    g.gain.exponentialRampToValueAtTime(gain, start + 0.009);
+    g.gain.linearRampToValueAtTime(gain, start + Math.min(attackSec, dur * 0.35));
     g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
     osc.connect(g);
     g.connect(out);
     osc.start(start);
-    osc.stop(start + dur + 0.025);
+    osc.stop(start + dur + 0.03);
   };
 
   const playNoise = (
     durationMs: number,
     filterFreq: number,
-    filterType: BiquadFilterType = "bandpass",
-    gain = 0.08,
+    filterType: BiquadFilterType = "lowpass",
+    gain = 0.06,
     glideFreqTo?: number,
     delaySec = 0,
-    q = 1.4,
+    q = 0.85,
   ) => {
     const ctx = getAudioCtx();
     const out = audioBusRef.current || ctx?.destination;
@@ -366,93 +396,108 @@ export default function DinoLoadingGame() {
     filter.Q.value = q;
     filter.frequency.setValueAtTime(filterFreq, start);
     if (glideFreqTo) {
-      filter.frequency.exponentialRampToValueAtTime(Math.max(60, glideFreqTo), start + dur);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(80, glideFreqTo), start + dur);
     }
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, start);
-    g.gain.exponentialRampToValueAtTime(gain, start + 0.008);
+    g.gain.linearRampToValueAtTime(gain, start + Math.min(0.014, dur * 0.3));
     g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
 
     src.connect(filter);
     filter.connect(g);
     g.connect(out);
-    src.start(start, Math.random() * 0.4, dur + 0.02);
+    src.start(start, Math.random() * 0.4, dur + 0.025);
   };
 
+  // Warm, velvety musical SFX (zero harsh square/sawtooth waves, zero spammy running footsteps)
   const sfx = {
-    footstep: (heavy = false) => {
-      const jitter = 0.9 + Math.random() * 0.2;
-      playTone((heavy ? 95 : 112) * jitter, 42, "triangle", heavy ? 0.065 : 0.045, 48);
-      playNoise(34, (heavy ? 540 : 680) * jitter, "bandpass", heavy ? 0.045 : 0.032, 320, 0, 1.1);
-    },
     jump: () => {
-      playTone(240, 145, "triangle", 0.11, 610);
-      playTone(360, 105, "sine", 0.055, 840, 0.025);
-      playNoise(90, 900, "bandpass", 0.055, 2200, 0, 1.0);
+      // Soft bouncy marimba-pop + whisper of air
+      playTone(260, 150, "sine", 0.16, 470, 0, 0.01);
+      playTone(390, 110, "triangle", 0.07, 587, 0.015, 0.012);
+      playNoise(75, 1100, "bandpass", 0.032, 1800, 0, 0.7);
     },
     boost: () => {
-      playNoise(210, 1400, "bandpass", 0.13, 420, 0, 0.9);
-      playTone(380, 180, "sawtooth", 0.06, 980);
-      playTone(760, 140, "triangle", 0.085, 1420, 0.025);
+      // Silky ascending harp-fifth + airy breeze whoosh
+      playTone(392, 180, "sine", 0.13, 587.3, 0, 0.014);
+      playTone(587.3, 210, "triangle", 0.095, 880, 0.035, 0.016);
+      playNoise(150, 900, "bandpass", 0.055, 2100, 0, 0.65);
     },
     dive: () => {
-      playTone(620, 130, "triangle", 0.075, 170);
-      playNoise(100, 1800, "highpass", 0.05, 500, 0, 0.9);
+      // Gentle falling wind sweep
+      playNoise(130, 1400, "bandpass", 0.048, 360, 0, 0.75);
+      playTone(440, 120, "sine", 0.06, 210, 0, 0.01);
     },
     duck: () => {
-      playNoise(75, 1200, "bandpass", 0.05, 480, 0, 1.2);
+      // Whisper-soft slide brush
+      playNoise(70, 820, "lowpass", 0.038, 340, 0, 0.6);
+    },
+    land: () => {
+      // Cushiony soft sand landing thump (only on landing, never spammed while running!)
+      playTone(135, 80, "sine", 0.11, 58, 0, 0.008);
+      playNoise(55, 420, "lowpass", 0.042, 180, 0, 0.6);
     },
     slam: () => {
-      playTone(135, 170, "sine", 0.19, 36);
-      playTone(90, 120, "triangle", 0.11, 32);
-      playNoise(140, 620, "lowpass", 0.14, 140, 0, 0.8);
+      // Deep warm cushioned bass thud + packed-dust puff
+      playTone(145, 190, "sine", 0.24, 42, 0, 0.006);
+      playTone(96, 140, "triangle", 0.11, 38, 0.01, 0.008);
+      playNoise(135, 520, "lowpass", 0.09, 130, 0, 0.7);
     },
     coin: (comboLevel: number) => {
-      const pentatonic = [1046.5, 1174.7, 1318.5, 1568.0, 1760.0, 2093.0];
-      const base = pentatonic[Math.min(Math.max(0, comboLevel - 1), pentatonic.length - 1)];
-      playTone(base, 85, "sine", 0.1, base * 1.04);
-      playTone(base * 1.5, 140, "triangle", 0.085, base * 1.52, 0.042);
+      // Crystal bell chime climbing a warm F-major pentatonic scale
+      const notes = [698.46, 783.99, 880.0, 1046.5, 1174.66, 1396.91];
+      const base = notes[Math.min(Math.max(0, comboLevel - 1), notes.length - 1)];
+      playTone(base, 140, "sine", 0.13, base * 1.008, 0, 0.006);
+      playTone(base * 1.5, 210, "sine", 0.075, base * 1.505, 0.048, 0.008);
     },
     boostRecharge: () => {
-      playTone(880, 110, "triangle", 0.09, 1174.7, 0);
-      playTone(1318.5, 160, "sine", 0.09, 1760, 0.045);
+      // Uplifting major-9th harp shimmer
+      playTone(587.33, 160, "sine", 0.1, undefined, 0, 0.01);
+      playTone(880.0, 190, "sine", 0.09, undefined, 0.045, 0.01);
+      playTone(1174.66, 260, "triangle", 0.06, undefined, 0.09, 0.012);
     },
     nearMiss: () => {
-      playNoise(110, 1800, "bandpass", 0.075, 420, 0, 2.2);
-      playTone(987.8, 95, "triangle", 0.085, 1318.5, 0.02);
+      // Delicate glassy ping + soft breeze
+      playTone(1046.5, 140, "sine", 0.085, 1318.5, 0, 0.008);
+      playNoise(90, 1200, "bandpass", 0.032, 480, 0, 0.8);
     },
     fever: () => {
-      playTone(523.25, 160, "triangle", 0.095, 523.25, 0);
-      playTone(659.25, 160, "triangle", 0.095, 659.25, 0.055);
-      playTone(783.99, 200, "triangle", 0.105, 1046.5, 0.11);
-      playNoise(150, 1500, "highpass", 0.04, 3000, 0.05);
+      // Lush warm Cmaj7 chord shimmer
+      playTone(523.25, 280, "sine", 0.095, undefined, 0, 0.018);
+      playTone(659.25, 280, "sine", 0.085, undefined, 0.045, 0.018);
+      playTone(783.99, 300, "sine", 0.085, undefined, 0.09, 0.018);
+      playTone(987.77, 360, "triangle", 0.065, undefined, 0.135, 0.02);
     },
     warn: () => {
-      playTone(880, 55, "square", 0.032, 920, 0);
-      playTone(1175, 65, "square", 0.036, 1220, 0.075);
+      // Subtle single soft wooden kalimba tick (non-intrusive)
+      playTone(620, 75, "sine", 0.048, 520, 0, 0.006);
     },
     milestone: () => {
-      playTone(587.3, 90, "triangle", 0.095, 587.3, 0);
-      playTone(739.9, 90, "triangle", 0.095, 739.9, 0.065);
-      playTone(880.0, 90, "triangle", 0.095, 880.0, 0.13);
-      playTone(1174.7, 220, "triangle", 0.11, 1220, 0.195);
+      // Warm gentle Alto's-Odyssey-style ascending chime flourish
+      playTone(523.25, 160, "sine", 0.1, undefined, 0, 0.01);
+      playTone(659.25, 160, "sine", 0.1, undefined, 0.075, 0.01);
+      playTone(783.99, 180, "sine", 0.1, undefined, 0.15, 0.01);
+      playTone(1046.5, 340, "sine", 0.115, undefined, 0.225, 0.012);
     },
     newBest: () => {
-      playTone(523.25, 100, "triangle", 0.1, 523.25, 0);
-      playTone(659.25, 100, "triangle", 0.1, 659.25, 0.07);
-      playTone(783.99, 100, "triangle", 0.1, 783.99, 0.14);
-      playTone(1046.5, 280, "triangle", 0.12, 1080, 0.21);
+      // Sparkling triumphant major chord cascade
+      playTone(587.33, 180, "sine", 0.105, undefined, 0, 0.01);
+      playTone(739.99, 180, "sine", 0.105, undefined, 0.07, 0.01);
+      playTone(880.0, 200, "sine", 0.105, undefined, 0.14, 0.01);
+      playTone(1174.66, 420, "triangle", 0.09, undefined, 0.21, 0.014);
     },
     hit: () => {
-      playTone(170, 220, "sawtooth", 0.14, 48);
-      playTone(95, 240, "sine", 0.18, 34);
-      playNoise(210, 950, "lowpass", 0.16, 160, 0, 0.7);
-      playTone(420, 240, "triangle", 0.065, 130, 0.09);
+      // Clean warm muffled impact + soft descending two-note sigh (no harsh buzz!)
+      playTone(160, 200, "sine", 0.22, 48, 0, 0.006);
+      playNoise(140, 580, "lowpass", 0.1, 140, 0, 0.7);
+      playTone(329.63, 220, "sine", 0.09, 261.63, 0.07, 0.015);
+      playTone(246.94, 320, "sine", 0.085, 196.0, 0.2, 0.018);
     },
     start: () => {
-      playTone(523.25, 75, "triangle", 0.085, 659.25, 0);
-      playTone(783.99, 110, "triangle", 0.09, 1046.5, 0.06);
+      // Crisp gentle two-note welcome click
+      playTone(523.25, 110, "sine", 0.095, undefined, 0, 0.008);
+      playTone(783.99, 160, "sine", 0.1, undefined, 0.06, 0.01);
     },
   };
 
@@ -1620,6 +1665,8 @@ export default function DinoLoadingGame() {
                 triggerFlash("#38BDF8", 0.14);
                 spawnRing(DINO_X + 38, GROUND_Y, 14, "#38BDF8", 0.36);
                 sfx.slam();
+              } else {
+                sfx.land();
               }
               spawnBurst(
                 DINO_X + 38,
@@ -1638,13 +1685,14 @@ export default function DinoLoadingGame() {
             } else {
               squashXRef.current = 1.15;
               squashYRef.current = 0.85;
+              sfx.land();
             }
             fastFallingRef.current = false;
             if (jumpBufferTimerRef.current > 0) executeGroundJump();
           }
         }
 
-        // Multi-frame Nano Banana running animation cycle synced to runSpeed + footstep Foley!
+        // Multi-frame Nano Banana running animation cycle synced to runSpeed
         if (groundedRef.current) {
           if (duckingRef.current) {
             activeDinoFrameRef.current = 1; // Compact tucked pose for aerodynamic crouch-slide
@@ -1654,14 +1702,7 @@ export default function DinoLoadingGame() {
             if (animTimerRef.current >= 1 / fps) {
               animTimerRef.current -= 1 / fps;
               animStepRef.current = (animStepRef.current + 1) % RUN_CYCLE_ORDER.length;
-              const nextFrame = RUN_CYCLE_ORDER[animStepRef.current];
-              activeDinoFrameRef.current = nextFrame;
-              // Sync crisp footstep sound right on each ground-contact stride frame!
-              if (nextFrame === 0) {
-                sfx.footstep(false);
-              } else if (nextFrame === 1 && animStepRef.current === 3) {
-                sfx.footstep(true);
-              }
+              activeDinoFrameRef.current = RUN_CYCLE_ORDER[animStepRef.current];
             }
           }
         } else {
