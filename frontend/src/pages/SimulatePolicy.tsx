@@ -19,6 +19,8 @@ import {
   Line,
   BarChart,
   Bar,
+  Cell,
+  ReferenceLine,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -68,12 +70,42 @@ const cleanImpactLine = (line: string): string => {
     .trim();
 };
 
-const splitImpactLines = (text: string): string[] => {
-  return (text || "")
+const parseImpactPairs = (text: string): Array<{ label: string; content: string }> => {
+  const rawLines = (text || "")
     .split(/\n+/)
-    .map(cleanImpactLine)
-    .filter((line) => line.length > 0)
-    .slice(0, 4);
+    .map((l) => l.replace(/^[\-•→*\s]+/, "").trim())
+    .filter(Boolean);
+
+  const pairs: Array<{ label: string; content: string }> = [];
+  let pendingLabel: string | null = null;
+
+  for (const line of rawLines) {
+    // Handles "LABEL: value" OR "LABEL:\nvalue" cleanly with zero empty headers or "Note" rows
+    const match = line.match(/^([A-Za-z][A-Za-z\s/_-]{1,36}):\s*(.*)$/);
+    if (match) {
+      const label = simplifyImpactLabel(match[1]);
+      const rest = match[2].trim();
+      if (rest) {
+        pairs.push({ label, content: rest });
+        pendingLabel = null;
+      } else {
+        pendingLabel = label;
+      }
+      continue;
+    }
+
+    if (pendingLabel) {
+      pairs.push({ label: pendingLabel, content: line });
+      pendingLabel = null;
+    } else if (pairs.length > 0 && line.length < 180) {
+      // Continuation line belongs to the previous note
+      pairs[pairs.length - 1].content = `${pairs[pairs.length - 1].content} ${line}`.trim();
+    } else {
+      pairs.push({ label: "Finding", content: line });
+    }
+  }
+
+  return pairs;
 };
 
 interface Message {
@@ -518,6 +550,22 @@ export const SimulatePolicyPage = () => {
             return;
           }
 
+          if (event.type === "macro") {
+            partialResult = {
+              ...partialResult,
+              domain_scores: event.domain_scores as SimulationResult["domain_scores"],
+              domain_notes: event.domain_notes as SimulationResult["domain_notes"],
+              trend_forecast: event.trend_forecast as SimulationResult["trend_forecast"],
+              economic_impact: String(event.economic_impact || ""),
+              social_impact: String(event.social_impact || ""),
+              business_impact: String(event.business_impact || ""),
+              government_impact: String(event.government_impact || ""),
+            };
+            setApiResults({ ...partialResult });
+            setShowResults(true);
+            return;
+          }
+
           if (event.type === "domain" && event.field) {
             partialResult = {
               ...partialResult,
@@ -619,135 +667,81 @@ export const SimulatePolicyPage = () => {
     }
   };
 
-  const parseNumericMidpoint = (val?: string): number => {
-    const text = (val || "").toString();
-    const nums = text.match(/[-+]?\d+(?:\.\d+)?/g) || [];
-    if (nums.length === 0) return 0;
-    if (nums.length === 1) return Number(nums[0]) || 0;
-    const a = Number(nums[0]);
-    const b = Number(nums[1]);
-    if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
-    return (a + b) / 2;
-  };
-
-  const parseIndiaCount = (val?: string): number => {
-    const text = (val || "").toLowerCase();
-    const nums = text.match(/\d+(?:\.\d+)?/g) || [];
-    if (nums.length === 0) return 0;
-    const first = Number(nums[0]);
-    const second = nums.length > 1 ? Number(nums[1]) : first;
-    const mid = (first + second) / 2;
-    if (text.includes("crore")) return mid * 10_000_000;
-    if (text.includes("lakh")) return mid * 100_000;
-    return mid;
-  };
-
-  const parseMoneyToCrores = (val?: string): number => {
-    const text = (val || "").toLowerCase();
-    const nums = text.match(/\d+(?:\.\d+)?/g) || [];
-    if (nums.length === 0) return 0;
-    const first = Number(nums[0]);
-    const second = nums.length > 1 ? Number(nums[1]) : first;
-    const mid = (first + second) / 2;
-    if (text.includes("crore")) return mid;
-    if (text.includes("lakh")) return mid / 100;
-    if (text.includes("rupee") || text.includes("rs") || text.includes("inr")) return mid / 10_000_000;
-    return mid;
-  };
-
-  const clampScore = (n: number): number => Math.max(0, Math.min(100, Math.round(n)));
-
-  const derivePolicyScores = () => {
-    const cards = apiResults?.frontend_cards;
-    if (!cards) {
-      return { economic: 50, social: 50, business: 50, government: 50 };
+  const parseSignedCrores = (val?: string): number | null => {
+    if (!val) return null;
+    const upper = val.toUpperCase();
+    if (upper.includes("NOT ESTIMATED") || upper.includes("UNAVAILABLE")) return null;
+    const nums = val.match(/\d+(?:,\d+)*(?:\.\d+)?/g) || [];
+    if (nums.length === 0) return null;
+    const clean = (s: string) => Number(s.replace(/,/g, ""));
+    let mid = clean(nums[0]);
+    if (nums.length >= 2 && val.includes("-")) {
+      mid = (clean(nums[0]) + clean(nums[1])) / 2;
     }
-
-    const gdp = parseNumericMidpoint(cards.economic_impact?.gdp_impact_percent);
-    const revenue = parseNumericMidpoint(cards.economic_impact?.revenue_generated_inr_crores);
-    const requiredSpendCrores = parseMoneyToCrores(cards.economic_impact?.required_public_spend_inr);
-    const inflation = (cards.economic_impact?.inflation_risk || "medium").toLowerCase();
-    const inflationPenalty = inflation.includes("high") ? 18 : inflation.includes("medium") ? 9 : 3;
-
-    const risk = Number(cards.protest_risk?.risk_score_1_to_10 || 5);
-    const impacted = parseIndiaCount(cards.policy_summary?.total_people_impacted_india);
-    const impactedScale = Math.min(18, Math.log10(Math.max(1, impacted)) * 2.5);
-
-    const econ = clampScore(
-      45 +
-        gdp * 14 +
-        Math.log10(Math.max(1, revenue)) * 6 -
-        Math.log10(Math.max(1, requiredSpendCrores)) * 4 -
-        inflationPenalty
-    );
-    const social = clampScore(40 + impactedScale - risk * 4);
-    const business = clampScore(42 + Math.log10(Math.max(1, revenue)) * 7 - risk * 2);
-    const government = clampScore(65 - risk * 5 - Math.log10(Math.max(1, requiredSpendCrores)) * 2);
-
-    return { economic: econ, social, business, government };
+    const lower = val.toLowerCase();
+    if (lower.includes("lakh crore")) mid *= 100_000;
+    else if (lower.includes("lakh") && !lower.includes("crore")) mid /= 100;
+    const isNegative = /\b(COST|LOSS|SPEND|DEFICIT)\b/.test(upper) || /^\s*-/.test(val);
+    return Math.round(isNegative ? -Math.abs(mid) : Math.abs(mid));
   };
 
-  const getImpactChartData = () => {
-    if (!apiResults) return [];
-    const score = derivePolicyScores();
-    return [
-      { name: "Economic", score: score.economic },
-      { name: "Social", score: score.social },
-      { name: "Business", score: score.business },
-      { name: "Government", score: score.government },
+  // Real AI-scored domain ratings (null when not yet computed — zero fake 50% defaults!)
+  const realScores = apiResults?.domain_scores;
+  const hasRealScores = Boolean(
+    realScores &&
+      (realScores.economic || realScores.social || realScores.business || realScores.government)
+  );
+
+  const domainScoreCards = [
+    {
+      label: "Economic",
+      score: realScores?.economic?.score ?? null,
+      rationale: realScores?.economic?.rationale || "",
+      bar: "bg-[hsl(var(--chart-line-gdp))]",
+    },
+    {
+      label: "Social",
+      score: realScores?.social?.score ?? null,
+      rationale: realScores?.social?.rationale || "",
+      bar: "bg-[hsl(var(--chart-line-employment))]",
+    },
+    {
+      label: "Business",
+      score: realScores?.business?.score ?? null,
+      rationale: realScores?.business?.rationale || "",
+      bar: "bg-[hsl(var(--chart-line-primary))]",
+    },
+    {
+      label: "Government",
+      score: realScores?.government?.score ?? null,
+      rationale: realScores?.government?.rationale || "",
+      bar: "bg-[hsl(var(--chart-line-sentiment))]",
+    },
+  ];
+
+  const getImpactChartData = () =>
+    domainScoreCards
+      .filter((d) => typeof d.score === "number")
+      .map((d) => ({ name: d.label, score: d.score as number }));
+
+  const realTrendData = Array.isArray(apiResults?.trend_forecast)
+    ? apiResults!.trend_forecast
+    : [];
+
+  const fiscalTimelineData = (() => {
+    const tl = apiResults?.frontend_cards?.timeline;
+    if (!tl) return [];
+    const entries = [
+      { period: "Year 1", raw: tl.year_1?.inr_crore_estimate },
+      { period: "Year 2–3", raw: tl.year_2_3?.inr_crore_estimate },
+      { period: "Year 5", raw: tl.year_5?.inr_crore_estimate },
+      { period: "Year 10", raw: tl.year_10?.inr_crore_estimate },
     ];
-  };
+    return entries
+      .map((e) => ({ period: e.period, crores: parseSignedCrores(e.raw), raw: e.raw || "" }))
+      .filter((e): e is { period: string; crores: number; raw: string } => e.crores !== null);
+  })();
 
-  const getDynamicTrendData = () => {
-    if (!apiResults) {
-      const months = ["Month 1", "Month 2", "Month 3", "Month 4", "Month 5", "Month 6"];
-      return months.map((month, i) => ({
-        month,
-        inflation: 2.5 - i * 0.2,
-        gdp: 3.5 + i * 0.3,
-        employment: 95 + i * 0.25,
-      }));
-    }
-
-    const cards = apiResults.frontend_cards;
-    const gdpMid = parseNumericMidpoint(cards?.economic_impact?.gdp_impact_percent);
-    const inflationRisk = (cards?.economic_impact?.inflation_risk || "medium").toLowerCase();
-    const inflationBase = inflationRisk.includes("high") ? 4.4 : inflationRisk.includes("medium") ? 3.2 : 2.0;
-    const timelineSpend = [
-      parseMoneyToCrores(cards?.timeline?.year_1?.inr_crore_estimate),
-      parseMoneyToCrores(cards?.timeline?.year_2_3?.inr_crore_estimate),
-      parseMoneyToCrores(cards?.timeline?.year_5?.inr_crore_estimate),
-      parseMoneyToCrores(cards?.timeline?.year_10?.inr_crore_estimate),
-    ];
-    const avgSpend = timelineSpend.reduce((a, b) => a + b, 0) / Math.max(1, timelineSpend.length);
-
-    const months = ["Month 1", "Month 2", "Month 3", "Month 4", "Month 5", "Month 6"];
-
-    return months.map((month, i) => {
-      const t = i / 5;
-      return {
-        month,
-        inflation: Number(
-          Math.max(1.0, inflationBase - gdpMid * 0.22 + Math.log10(Math.max(1, avgSpend)) * 0.06 + t * 0.35).toFixed(2)
-        ),
-        gdp: Number(Math.max(0.5, 2.6 + gdpMid * 0.8 + t * 1.4).toFixed(2)),
-        employment: Number((93.5 + gdpMid * 0.75 + t * 1.8).toFixed(2)),
-      };
-    });
-  };
-
-  const getDynamicComparisonData = () => {
-    if (!apiResults) return [];
-    const score = derivePolicyScores();
-    return [
-      { name: "Economic", value: score.economic },
-      { name: "Social", value: score.social },
-      { name: "Business", value: score.business },
-      { name: "Government", value: score.government },
-    ];
-  };
-
-  const quickScoreMap = derivePolicyScores();
   const riskPayload = (apiResults as { risk?: { is_alert?: boolean; reasoning?: string; affected_groups?: string[] } } | null)?.risk;
 
   return (
@@ -966,37 +960,60 @@ export const SimulatePolicyPage = () => {
                   </div>
                 )}
 
-                {/* 4-column score strip */}
-                {apiResults && (
+                {/* 4-column real AI-scored strip */}
+                {hasRealScores && (
                   <div className="card-elevated overflow-hidden">
                     <div className="grid grid-cols-2 divide-y divide-border md:grid-cols-4 md:divide-x md:divide-y-0">
-                      {[
-                        { label: "Economic", score: quickScoreMap.economic, bar: "bg-[hsl(var(--chart-line-gdp))]" },
-                        { label: "Social", score: quickScoreMap.social, bar: "bg-[hsl(var(--chart-line-employment))]" },
-                        { label: "Business", score: quickScoreMap.business, bar: "bg-[hsl(var(--chart-line-primary))]" },
-                        { label: "Government", score: quickScoreMap.government, bar: "bg-[hsl(var(--chart-line-sentiment))]" },
-                      ].map((r, idx) => {
-                        const rating = r.score >= 65 ? "Favorable" : r.score >= 45 ? "Mixed" : "Weak";
+                      {domainScoreCards.map((r, idx) => {
+                        const score = r.score ?? 0;
+                        const rating =
+                          r.score === null
+                            ? "Pending"
+                            : score >= 65
+                              ? "Favorable"
+                              : score >= 40
+                                ? "Mixed"
+                                : "Adverse";
                         const ratingClass =
-                          r.score >= 65 ? "text-success" : r.score >= 45 ? "text-warning" : "text-destructive";
+                          r.score === null
+                            ? "text-muted-foreground"
+                            : score >= 65
+                              ? "text-success"
+                              : score >= 40
+                                ? "text-warning"
+                                : "text-destructive";
                         return (
                           <div
                             key={r.label}
-                            className={`p-5 ${idx % 2 === 1 ? "border-l border-border md:border-l-0" : ""}`}
+                            className={`p-5 flex flex-col justify-between ${idx % 2 === 1 ? "border-l border-border md:border-l-0" : ""}`}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <p className="text-xs font-medium text-muted-foreground">{r.label}</p>
-                              <span className={`text-[11px] font-medium ${ratingClass}`}>{rating}</span>
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-medium text-muted-foreground">{r.label}</p>
+                                <span className={`text-[11px] font-medium ${ratingClass}`}>{rating}</span>
+                              </div>
+                              <p className="metric-value mt-2 text-3xl font-semibold tracking-tight text-foreground">
+                                {r.score !== null ? (
+                                  <>
+                                    {r.score}
+                                    <span className="text-base font-medium text-muted-foreground ml-0.5">/100</span>
+                                  </>
+                                ) : (
+                                  <span className="text-muted-foreground text-xl">—</span>
+                                )}
+                              </p>
+                              <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-500 ${r.bar}`}
+                                  style={{ width: `${r.score ?? 0}%` }}
+                                />
+                              </div>
                             </div>
-                            <p className="metric-value mt-2 text-3xl font-semibold tracking-tight text-foreground">
-                              {r.score}<span className="text-base font-medium text-muted-foreground ml-0.5">%</span>
-                            </p>
-                            <div className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                              <div
-                                className={`h-full rounded-full transition-all duration-500 ${r.bar}`}
-                                style={{ width: `${r.score}%` }}
-                              />
-                            </div>
+                            {r.rationale && (
+                              <p className="mt-2.5 text-[11px] leading-snug text-muted-foreground">
+                                {r.rationale}
+                              </p>
+                            )}
                           </div>
                         );
                       })}
@@ -1004,37 +1021,50 @@ export const SimulatePolicyPage = () => {
                   </div>
                 )}
 
-                {/* Impact Details */}
-                {apiResults && (
+                {/* Impact Summary Notes (structured domain_notes primary, clean parser fallback) */}
+                {apiResults && (apiResults.domain_notes || apiResults.economic_impact || apiResults.business_impact) && (
                   <div className="card-elevated p-6">
                     <div className="mb-5 flex items-center justify-between border-b border-border/70 pb-3.5">
                       <p className="text-[15px] font-semibold tracking-tight text-foreground">Impact Summary Notes</p>
-                      <span className="text-[11px] text-muted-foreground">Key domain takeaways</span>
+                      <span className="text-[11px] text-muted-foreground">Policy-specific findings</span>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                       {[
-                        { label: "Economic & Social", value: `${apiResults.economic_impact || ""}\n${apiResults.social_impact || ""}` },
-                        { label: "Business & Government", value: `${apiResults.business_impact || ""}\n${apiResults.government_impact || ""}` },
+                        {
+                          title: "Economic & Social",
+                          items: [
+                            ...(apiResults.domain_notes?.economic?.map((n) => ({ label: n.label, content: n.text })) ||
+                              parseImpactPairs(apiResults.economic_impact || "")),
+                            ...(apiResults.domain_notes?.social?.map((n) => ({ label: n.label, content: n.text })) ||
+                              parseImpactPairs(apiResults.social_impact || "")),
+                          ],
+                        },
+                        {
+                          title: "Business & Government",
+                          items: [
+                            ...(apiResults.domain_notes?.business?.map((n) => ({ label: n.label, content: n.text })) ||
+                              parseImpactPairs(apiResults.business_impact || "")),
+                            ...(apiResults.domain_notes?.government?.map((n) => ({ label: n.label, content: n.text })) ||
+                              parseImpactPairs(apiResults.government_impact || "")),
+                          ],
+                        },
                       ].map((section, sIdx) => (
                         <div
-                          key={section.label}
+                          key={section.title}
                           className={`space-y-3.5 ${sIdx === 1 ? "md:border-l md:border-border/70 md:pl-8" : ""}`}
                         >
-                          <p className="section-eyebrow">{section.label}</p>
+                          <p className="section-eyebrow">{section.title}</p>
                           <div className="divide-y divide-border/60">
-                            {splitImpactLines(section.value).map((line, lineIdx) => {
-                              const [rawLabel, ...rest] = line.split(":");
-                              const hasLabel = rest.length > 0;
-                              const label = hasLabel ? simplifyImpactLabel(rawLabel) : "Note";
-                              const content = hasLabel ? rest.join(":").trim() : line;
-
-                              return (
-                                <div key={lineIdx} className="py-2.5 first:pt-0 last:pb-0">
-                                  <p className="text-[11px] font-semibold text-accent mb-0.5">{label}</p>
-                                  <p className="text-xs text-foreground/85 leading-relaxed">{content}</p>
+                            {section.items.length === 0 ? (
+                              <p className="text-xs text-muted-foreground py-2">Analyzing...</p>
+                            ) : (
+                              section.items.map((pair, idx) => (
+                                <div key={idx} className="py-2.5 first:pt-0 last:pb-0">
+                                  <p className="text-[11px] font-semibold text-accent mb-0.5">{pair.label}</p>
+                                  <p className="text-xs text-foreground/85 leading-relaxed">{pair.content}</p>
                                 </div>
-                              );
-                            })}
+                              ))
+                            )}
                           </div>
                         </div>
                       ))}
@@ -1042,73 +1072,137 @@ export const SimulatePolicyPage = () => {
                   </div>
                 )}
 
-                {/* Overall Impact Chart */}
-                <div className="card-elevated p-6">
-                  <div className="mb-4 flex items-center justify-between">
-                    <p className="section-eyebrow">Overall Impact Score</p>
-                    <span className="text-[11px] text-muted-foreground">0 – 100 scale</span>
-                  </div>
-                  <div className="chart-canvas">
-                    <ResponsiveContainer width="100%" height={240}>
-                      <BarChart data={getImpactChartData()} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--chart-grid))" vertical={false} />
-                        <XAxis dataKey="name" stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} />
-                        <YAxis stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} domain={[0, 100]} />
-                        <Tooltip contentStyle={tooltipStyle} formatter={(val) => [`${val}%`, "Score"]} />
-                        <Bar dataKey="score" fill="hsl(var(--chart-line-secondary))" radius={[4, 4, 0, 0]} maxBarSize={56} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-
-                {/* Trend & Distribution Charts */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {/* Domain Impact Score Chart (single clean bar chart, neutral 50 reference line) */}
+                {hasRealScores && (
                   <div className="card-elevated p-6">
                     <div className="mb-4 flex items-center justify-between">
-                      <p className="section-eyebrow">Trend Forecast</p>
-                      <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
-                        <span className="inline-flex items-center gap-1.5">
-                          <span className="h-2 w-2 rounded-sm bg-[hsl(var(--chart-line-gdp))]" />
-                          GDP
-                        </span>
-                        <span className="inline-flex items-center gap-1.5">
-                          <span className="h-2 w-2 rounded-sm bg-[hsl(var(--chart-line-sentiment))]" />
-                          Inflation
-                        </span>
-                      </div>
+                      <p className="section-eyebrow">Domain Impact Rating</p>
+                      <span className="text-[11px] text-muted-foreground">0 = severe harm · 50 = neutral · 100 = strong gain</span>
                     </div>
                     <div className="chart-canvas">
-                      <ResponsiveContainer width="100%" height={220}>
-                        <LineChart data={getDynamicTrendData()} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--chart-grid))" vertical={false} />
-                          <XAxis dataKey="month" stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} />
-                          <YAxis stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} />
-                          <Tooltip contentStyle={tooltipStyle} />
-                          <Line type="monotone" dataKey="gdp" name="GDP" stroke="hsl(var(--chart-line-gdp))" strokeWidth={2} dot={{ r: 3 }} />
-                          <Line type="monotone" dataKey="inflation" name="Inflation" stroke="hsl(var(--chart-line-sentiment))" strokeWidth={2} dot={{ r: 3 }} />
-                        </LineChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
-
-                  <div className="card-elevated p-6">
-                    <div className="mb-4 flex items-center justify-between">
-                      <p className="section-eyebrow">Impact Distribution</p>
-                      <span className="text-[11px] text-muted-foreground">By domain</span>
-                    </div>
-                    <div className="chart-canvas">
-                      <ResponsiveContainer width="100%" height={220}>
-                        <BarChart data={getDynamicComparisonData()} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                      <ResponsiveContainer width="100%" height={230}>
+                        <BarChart data={getImpactChartData()} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
                           <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--chart-grid))" vertical={false} />
                           <XAxis dataKey="name" stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} />
                           <YAxis stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} domain={[0, 100]} />
-                          <Tooltip contentStyle={tooltipStyle} formatter={(val) => [`${val}%`, "Score"]} />
-                          <Bar dataKey="value" fill="hsl(var(--chart-bar-positive))" radius={[4, 4, 0, 0]} maxBarSize={44} />
+                          <ReferenceLine y={50} stroke="hsl(var(--muted-foreground))" strokeDasharray="4 4" strokeOpacity={0.5} />
+                          <Tooltip contentStyle={tooltipStyle} formatter={(val) => [`${val} / 100`, "Rating"]} />
+                          <Bar dataKey="score" radius={[4, 4, 0, 0]} maxBarSize={56}>
+                            {getImpactChartData().map((entry) => (
+                              <Cell
+                                key={entry.name}
+                                fill={
+                                  entry.score >= 65
+                                    ? "hsl(var(--success))"
+                                    : entry.score >= 40
+                                      ? "hsl(var(--warning))"
+                                      : "hsl(var(--destructive))"
+                                }
+                              />
+                            ))}
+                          </Bar>
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
                   </div>
-                </div>
+                )}
+
+                {/* Real Macroeconomic Trajectory + Multi-Year Net Fiscal Impact (2 distinct charts!) */}
+                {(realTrendData.length > 0 || fiscalTimelineData.length > 0) && (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    {realTrendData.length > 0 && (
+                      <div className="card-elevated p-6">
+                        <div className="mb-4 flex items-center justify-between">
+                          <p className="section-eyebrow">Macroeconomic Trajectory (%)</p>
+                          <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="h-2 w-2 rounded-sm bg-[hsl(var(--chart-line-gdp))]" />
+                              GDP Growth
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="h-2 w-2 rounded-sm bg-[hsl(var(--chart-line-sentiment))]" />
+                              CPI Inflation
+                            </span>
+                          </div>
+                        </div>
+                        <div className="chart-canvas">
+                          <ResponsiveContainer width="100%" height={230}>
+                            <LineChart data={realTrendData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--chart-grid))" vertical={false} />
+                              <XAxis dataKey="period" stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} />
+                              <YAxis stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} domain={["auto", "auto"]} />
+                              <ReferenceLine y={0} stroke="hsl(var(--muted-foreground))" strokeOpacity={0.4} />
+                              <Tooltip contentStyle={tooltipStyle} formatter={(val) => [`${val}%`, ""]} />
+                              <Line type="monotone" dataKey="gdp" name="GDP Growth (%)" stroke="hsl(var(--chart-line-gdp))" strokeWidth={2} dot={{ r: 3 }} />
+                              <Line type="monotone" dataKey="inflation" name="CPI Inflation (%)" stroke="hsl(var(--chart-line-sentiment))" strokeWidth={2} dot={{ r: 3 }} />
+                            </LineChart>
+                          </ResponsiveContainer>
+                        </div>
+                        <p className="mt-2.5 text-[11px] text-muted-foreground">
+                          Baseline reference: India GDP ~6.5%, CPI inflation ~4.8%.
+                        </p>
+                      </div>
+                    )}
+
+                    {fiscalTimelineData.length > 0 && (
+                      <div className="card-elevated p-6">
+                        <div className="mb-4 flex items-center justify-between">
+                          <p className="section-eyebrow">Net Fiscal Impact (₹ Crore)</p>
+                          <div className="flex items-center gap-4 text-[11px] text-muted-foreground">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="h-2 w-2 rounded-sm bg-success" />
+                              Gain
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="h-2 w-2 rounded-sm bg-destructive" />
+                              Cost / Loss
+                            </span>
+                          </div>
+                        </div>
+                        <div className="chart-canvas">
+                          <ResponsiveContainer width="100%" height={230}>
+                            <BarChart data={fiscalTimelineData} margin={{ top: 8, right: 12, left: -4, bottom: 0 }}>
+                              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--chart-grid))" vertical={false} />
+                              <XAxis dataKey="period" stroke="hsl(var(--chart-axis))" fontSize={11} tickLine={false} axisLine={false} />
+                              <YAxis
+                                stroke="hsl(var(--chart-axis))"
+                                fontSize={10}
+                                tickLine={false}
+                                axisLine={false}
+                                tickFormatter={(v: number) =>
+                                  Math.abs(v) >= 100_000
+                                    ? `${(v / 100_000).toFixed(1)}L`
+                                    : Math.abs(v) >= 1000
+                                      ? `${(v / 1000).toFixed(0)}k`
+                                      : `${v}`
+                                }
+                              />
+                              <ReferenceLine y={0} stroke="hsl(var(--muted-foreground))" strokeOpacity={0.6} />
+                              <Tooltip
+                                contentStyle={tooltipStyle}
+                                formatter={(val: number) => [
+                                  `${val < 0 ? "-" : "+"}₹${Math.abs(val).toLocaleString("en-IN")} Cr`,
+                                  "Net Fiscal",
+                                ]}
+                              />
+                              <Bar dataKey="crores" radius={[4, 4, 0, 0]} maxBarSize={48}>
+                                {fiscalTimelineData.map((entry) => (
+                                  <Cell
+                                    key={entry.period}
+                                    fill={entry.crores >= 0 ? "hsl(var(--success))" : "hsl(var(--destructive))"}
+                                  />
+                                ))}
+                              </Bar>
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                        <p className="mt-2.5 text-[11px] text-muted-foreground">
+                          Negative values represent government cost or lost revenue.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Deep Sectioned Analysis */}
                 <div className="space-y-4 pt-2">

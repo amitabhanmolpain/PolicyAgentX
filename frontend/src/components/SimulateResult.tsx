@@ -30,9 +30,9 @@ interface Props {
 
 const DEFAULT_CARDS: FrontendCardsPayload = {
   policy_summary: {
-    simple_meaning: "Policy summary unavailable",
-    issuing_ministry: "Unknown",
-    implementation_timeline: "Not specified",
+    simple_meaning: "Not estimated yet.",
+    issuing_ministry: "Not estimated",
+    implementation_timeline: "Not estimated",
     total_people_impacted_india: "Not estimated",
     confidence_score: 0,
   },
@@ -41,33 +41,33 @@ const DEFAULT_CARDS: FrontendCardsPayload = {
     confidence_score: 0,
   },
   economic_impact: {
-    gdp_impact_percent: "Not available",
-    revenue_generated_inr_crores: "Not available",
-    required_public_spend_inr: "Not available",
-    tax_collection_impact: "Not available",
-    employment_impact_jobs: "Not available",
+    gdp_impact_percent: "Not estimated",
+    revenue_generated_inr_crores: "Not estimated",
+    required_public_spend_inr: "Not estimated",
+    tax_collection_impact: "Not estimated",
+    employment_impact_jobs: "Not estimated",
     inflation_risk: "Unknown",
-    fiscal_deficit_impact: "Not available",
+    fiscal_deficit_impact: "Not estimated",
     confidence_score: 0,
   },
   timeline: {
-    year_1: { immediate_effect: "Setup and planning", adoption_or_growth: "Starting phase", inr_crore_estimate: "COST 0-1000 crores" },
-    year_2_3: { immediate_effect: "Growth phase", adoption_or_growth: "Expanding", inr_crore_estimate: "COST 5000-10000 crores" },
-    year_5: { immediate_effect: "Becoming normal", adoption_or_growth: "40-60% adopted", inr_crore_estimate: "PROFIT 15000-30000 crores" },
-    year_10: { immediate_effect: "Stable and established", adoption_or_growth: "60-80% adopted", inr_crore_estimate: "PROFIT 40000-80000 crores" },
+    year_1: { immediate_effect: "Not estimated", adoption_or_growth: "Not estimated", inr_crore_estimate: "Not estimated" },
+    year_2_3: { immediate_effect: "Not estimated", adoption_or_growth: "Not estimated", inr_crore_estimate: "Not estimated" },
+    year_5: { immediate_effect: "Not estimated", adoption_or_growth: "Not estimated", inr_crore_estimate: "Not estimated" },
+    year_10: { immediate_effect: "Not estimated", adoption_or_growth: "Not estimated", inr_crore_estimate: "Not estimated" },
     confidence_score: 0,
   },
   global_impact: {
-    india_global_position: "Likely to improve slightly",
-    fdi_impact: "May attract some foreign investment",
-    trade_balance_impact: "Limited short-term effect",
-    comparison_usa_china_eu: "Mixed compared to other countries",
-    world_bank_imf_reaction: "Likely positive if well-executed",
-    competitiveness_score_change: "+0.2 to +0.8 points",
+    india_global_position: "Not estimated",
+    fdi_impact: "Not estimated",
+    trade_balance_impact: "Not estimated",
+    comparison_usa_china_eu: "Not estimated",
+    world_bank_imf_reaction: "Not estimated",
+    competitiveness_score_change: "Not estimated",
     confidence_score: 0,
   },
   protest_risk: {
-    risk_score_1_to_10: 5,
+    risk_score_1_to_10: 1,
     likely_protesting_groups: [],
     high_risk_states_cities: [],
     historical_similar_protests: [],
@@ -75,8 +75,8 @@ const DEFAULT_CARDS: FrontendCardsPayload = {
   },
   improvements: {
     three_bold_improvements: [],
-    lower_protest_risk_modified_version: "Make it more gradual to reduce opposition",
-    phased_rollout_recommendation: "Start with a pilot, then expand slowly",
+    lower_protest_risk_modified_version: "Not estimated",
+    phased_rollout_recommendation: "Not estimated",
     confidence_score: 0,
   },
 };
@@ -674,16 +674,34 @@ export default function SimulateResult({
           <div className="relative border-t border-border/70 pt-4">
             <div className="space-y-4">
               {timelineItems.map(({ label, item }, idx) => {
-                const financial = parseFinancialImpact(item?.inr_crore_estimate);
-                const moneyType =
-                  financial.type === "NEUTRAL"
-                    ? idx <= 1
-                      ? "COST"
-                      : "PROFIT"
-                    : financial.type;
-                const isGain = moneyType === "PROFIT";
-                const moneyAmount =
-                  financial.amount || (idx <= 1 ? "Not specified" : "Not specified");
+                const rawEst = item?.inr_crore_estimate || "";
+                const financial = parseFinancialImpact(rawEst);
+                const isNeutral = financial.type === "NEUTRAL";
+                const isGain = financial.type === "PROFIT";
+                const isLoss = financial.type === "LOSS";
+                const dotClass = isNeutral
+                  ? "bg-muted-foreground/50"
+                  : isGain
+                    ? "bg-success"
+                    : isLoss
+                      ? "bg-destructive"
+                      : "bg-warning";
+                const textClass = isNeutral
+                  ? "text-muted-foreground"
+                  : isGain
+                    ? "text-success"
+                    : isLoss
+                      ? "text-destructive"
+                      : "text-warning";
+                const tagLabel =
+                  financial.type === "PROFIT"
+                    ? "GAIN"
+                    : financial.type === "LOSS"
+                      ? "LOSS"
+                      : financial.type === "COST"
+                        ? "COST"
+                        : "";
+                const moneyAmount = isNeutral ? (rawEst || "Not estimated") : financial.amount;
 
                 return (
                   <div key={label} className="relative pl-6">
@@ -695,23 +713,13 @@ export default function SimulateResult({
                     )}
                     <span
                       aria-hidden="true"
-                      className={`absolute left-0 top-1.5 h-[11px] w-[11px] rounded-full border-2 border-card ${
-                        isGain ? "bg-success" : "bg-warning"
-                      }`}
+                      className={`absolute left-0 top-1.5 h-[11px] w-[11px] rounded-full border-2 border-card ${dotClass}`}
                     />
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <p className="text-xs font-semibold text-foreground">{label}</p>
-                      <span
-                        className={`inline-flex items-center gap-0.5 metric-value text-[11px] font-semibold ${
-                          isGain ? "text-success" : "text-warning"
-                        }`}
-                      >
-                        {isGain ? (
-                          <ArrowUpRight className="h-3 w-3" />
-                        ) : (
-                          <ArrowDownRight className="h-3 w-3" />
-                        )}
-                        {isGain ? "GAIN" : "SPEND"} {moneyAmount}
+                      <span className={`inline-flex items-center gap-0.5 metric-value text-[11px] font-semibold ${textClass}`}>
+                        {!isNeutral && (isGain ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />)}
+                        {tagLabel ? `${tagLabel} ` : ""}{moneyAmount}
                       </span>
                     </div>
                     <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
