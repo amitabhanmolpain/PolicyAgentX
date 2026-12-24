@@ -24,9 +24,11 @@ from typing import Any, Dict, Generator, List
 from flask import Response, stream_with_context
 
 from app.controllers.policy_controllers import (
+    NOT_A_POLICY_MESSAGE,
     _build_conflict_alert,
     _default_frontend_sections,
     is_non_india_policy,
+    is_non_policy_prompt,
     make_json_serializable,
 )
 from app.models.db_model import policy_collection
@@ -284,6 +286,19 @@ def stream_simulation(data: Dict[str, Any]) -> Response:
         )
 
     policy_text = str(data.get("text", "")).strip()
+    if is_non_policy_prompt(policy_text):
+        return Response(
+            _sse(
+                "error",
+                {
+                    "message": NOT_A_POLICY_MESSAGE,
+                    "error_type": "not_a_policy",
+                },
+            ),
+            status=400,
+            mimetype="text/event-stream",
+        )
+
     if is_non_india_policy(policy_text):
         return Response(
             _sse(

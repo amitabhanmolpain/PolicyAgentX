@@ -101,10 +101,107 @@ const parseImpactPairs = (text: string): Array<{ label: string; content: string 
   return pairs;
 };
 
+const NOT_A_POLICY_MESSAGE =
+  "Please enter a policy proposal you plan to put into effect so I can simulate its impact before it goes live.\n\n" +
+  "For example:\n" +
+  "• Reduce GST on electric vehicles from 12% to 5%\n" +
+  "• Provide free electricity up to 200 units for rural households\n" +
+  "• Increase commercial parking fees by ₹20 per hour in Bengaluru";
+
+const CASUAL_OR_OFFTOPIC = [
+  "hi", "hello", "hey", "yo", "hola", "namaste", "gm", "gn",
+  "good morning", "good afternoon", "good evening", "good night",
+  "how are you", "who are you", "what is your name", "what can you do",
+  "thanks", "thank you", "bye", "goodbye", "ok", "okay", "yes", "no",
+  "test", "testing", "lol", "lmao", "haha", "help", "ping",
+  "tell me a joke", "write a poem", "write a story", "write code",
+  "write a python", "python code", "javascript code", "react component",
+  "fix this error", "fix my code", "debug this", "cook", "recipe",
+  "weather today", "cricket score", "who won", "best movie", "song lyrics",
+  "best restaurant", "best pizza", "best biryani", "near me", "happy birthday",
+  "love you", "are you human", "are you ai",
+];
+
+const POLICY_KEYWORDS = new Set([
+  "tax", "taxes", "taxation", "gst", "tariff", "tariffs", "duty", "duties",
+  "cess", "surcharge", "excise", "subsidy", "subsidies", "subsidize",
+  "subsidise", "waive", "waiver", "loan", "loans", "pension", "salary",
+  "salaries", "wage", "wages", "msp", "budget", "fund", "funding", "grant",
+  "allowance", "stipend", "scholarship", "incentive", "rebate", "exemption",
+  "exempt", "interest", "repo", "inflation", "fuel", "petrol", "diesel",
+  "lpg", "electricity", "power", "water", "price", "prices", "fee", "fees",
+  "toll", "fare", "fine", "fines", "penalty", "rent", "export", "exports",
+  "import", "imports", "trade", "fdi", "investment", "privatize", "privatise",
+  "disinvest", "nationalize", "rupee", "crore", "lakh", "free", "rs", "inr",
+  "policy", "policies", "bill", "act", "law", "laws", "rule", "rules",
+  "regulation", "regulations", "amend", "amendment", "repeal", "abolish",
+  "remove", "ban", "restrict", "prohibit", "legalize", "legalise",
+  "decriminalize", "mandate", "mandatory", "compulsory", "require", "limit",
+  "cap", "quota", "reservation", "scheme", "yojana", "program", "programme",
+  "reform", "reforms", "license", "licensing", "permit", "compliance",
+  "governance", "election", "voting", "parliament", "cabinet", "ministry",
+  "government", "govt", "state", "central", "union", "municipal",
+  "panchayat", "court", "police", "army", "defence", "defense", "agnipath",
+  "border", "visa", "citizenship", "waqf", "caa", "ucc", "nrc", "dpdp",
+  "nep", "ayushman", "pmjay", "mgnrega", "kisan", "ordinance", "gazette",
+  "farmer", "farmers", "agriculture", "agri", "crop", "crops", "ration",
+  "pds", "health", "healthcare", "hospital", "medicine", "education",
+  "school", "schools", "college", "university", "student", "students",
+  "teacher", "teachers", "job", "jobs", "employment", "unemployment",
+  "labour", "labor", "worker", "workers", "gig", "startup", "msme",
+  "corporate", "bank", "banks", "banking", "insurance", "ev", "solar",
+  "renewable", "carbon", "emission", "emissions", "plastic", "pollution",
+  "environment", "forest", "land", "housing", "highway", "rail", "railway",
+  "metro", "bus", "airport", "transport", "parking", "traffic", "telecom",
+  "internet", "data", "privacy", "crypto", "betting", "gambling", "tobacco",
+  "alcohol", "liquor", "women", "senior", "elderly", "rural", "urban",
+  "welfare", "taxpayer", "commuter", "driver", "citizen", "citizens",
+  "public", "retirement", "vehicle", "vehicles", "car", "cars", "suv",
+]);
+
+const POLICY_ACTION_WORDS = new Set([
+  "increase", "decrease", "reduce", "raise", "cut", "remove", "abolish",
+  "ban", "introduce", "launch", "implement", "make", "give", "provide",
+  "waive", "mandate", "limit", "cap", "expand", "scrap", "allow",
+  "legalize", "legalise", "privatize", "privatise", "subsidize", "subsidise",
+  "tax", "charge", "replace", "extend", "double", "halve", "freeze",
+  "hike", "lower", "enact", "draft", "restrict", "prohibit", "exempt",
+  "repeal", "amend", "enforce", "build", "fund", "allocate", "slash",
+]);
+
+const STRONG_SINGLE_TERMS = new Set([
+  "tax", "gst", "subsidy", "law", "bill", "act", "policy", "scheme",
+  "reservation", "quota", "ban", "waiver", "pension", "tariff", "toll",
+]);
+
+function isNonPolicyPrompt(text: string): boolean {
+  const cleaned = (text || "").trim().toLowerCase().replace(/\s+/g, " ").replace(/^[?!.,;:\s]+|[?!.,;:\s]+$/g, "");
+  if (!cleaned) return true;
+  const words = cleaned.match(/[a-z0-9]+/g) || [];
+  if (words.length < 2) return true;
+
+  const hasAction = words.some((w) => POLICY_ACTION_WORDS.has(w));
+  const hasPolicyKeyword = words.some((w) => POLICY_KEYWORDS.has(w));
+
+  if (CASUAL_OR_OFFTOPIC.includes(cleaned)) return true;
+  if (CASUAL_OR_OFFTOPIC.some((p) => p.length >= 6 && cleaned.includes(p)) && !hasAction) return true;
+
+  const questionStarters = [
+    "what is ", "what are ", "who is ", "who was ", "when was ", "where is ",
+    "explain ", "define ", "tell me about ", "how does ", "why is ", "can you tell ",
+  ];
+  if (questionStarters.some((q) => cleaned.startsWith(q)) && !hasAction) return true;
+
+  if (!hasPolicyKeyword) return true;
+  if (words.length <= 3 && !hasAction && !words.some((w) => STRONG_SINGLE_TERMS.has(w))) return true;
+  return false;
+}
+
 interface Message {
   id: string;
   role: "user" | "assistant";
   content: string;
+  variant?: "default" | "blocked";
 }
 
 const tooltipStyle = {
@@ -390,6 +487,20 @@ export const SimulatePolicyPage = () => {
         : `Simulate uploaded policy document: ${docSnapshot.filename}`
       : trimmed;
 
+    const userMsg: Message = { id: Date.now().toString(), role: "user", content: displayMessage };
+
+    // Immediately block non-policy text inputs before starting loading, Dino game, or API calls
+    if (!docSnapshot && isNonPolicyPrompt(trimmed)) {
+      const blockedMsg: Message = {
+        id: `blocked-${Date.now()}`,
+        role: "assistant",
+        content: NOT_A_POLICY_MESSAGE,
+        variant: "blocked",
+      };
+      setMessages((prev) => [...prev, userMsg, blockedMsg]);
+      return;
+    }
+
     setAttachedDoc(null);
     setShowResults(false);
     setDismissedResultAlert(false);
@@ -400,7 +511,6 @@ export const SimulatePolicyPage = () => {
     setStreamElapsedSec(0);
     setLoading(true);
 
-    const userMsg: Message = { id: Date.now().toString(), role: "user", content: displayMessage };
     setMessages((prev) => [...prev, userMsg]);
 
     const thinkingMsg: Message = {

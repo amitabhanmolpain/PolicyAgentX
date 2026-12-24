@@ -149,6 +149,125 @@ def make_json_serializable(obj):
         return obj
 
 
+NOT_A_POLICY_MESSAGE = (
+    "Please enter a policy proposal you plan to put into effect so I can simulate its impact before it goes live.\n\n"
+    "For example:\n"
+    "• Reduce GST on electric vehicles from 12% to 5%\n"
+    "• Provide free electricity up to 200 units for rural households\n"
+    "• Increase commercial parking fees by ₹20 per hour in Bengaluru"
+)
+
+_CASUAL_OR_OFFTOPIC_PHRASES = (
+    "hi", "hello", "hey", "yo", "hola", "namaste", "gm", "gn",
+    "good morning", "good afternoon", "good evening", "good night",
+    "how are you", "who are you", "what is your name", "what can you do",
+    "thanks", "thank you", "bye", "goodbye", "ok", "okay", "yes", "no",
+    "test", "testing", "lol", "lmao", "haha", "help", "ping",
+    "tell me a joke", "write a poem", "write a story", "write code",
+    "write a python", "python code", "javascript code", "react component",
+    "fix this error", "fix my code", "debug this", "cook", "recipe",
+    "weather today", "cricket score", "who won", "best movie", "song lyrics",
+    "best restaurant", "best pizza", "best biryani", "near me", "happy birthday",
+    "love you", "are you human", "are you ai",
+)
+
+_POLICY_KEYWORDS = {
+    # Fiscal, tax, economy
+    "tax", "taxes", "taxation", "gst", "tariff", "tariffs", "duty", "duties",
+    "cess", "surcharge", "excise", "subsidy", "subsidies", "subsidize",
+    "subsidise", "waive", "waiver", "loan", "loans", "pension", "salary",
+    "salaries", "wage", "wages", "msp", "budget", "fund", "funding", "grant",
+    "allowance", "stipend", "scholarship", "incentive", "rebate", "exemption",
+    "exempt", "interest", "repo", "inflation", "fuel", "petrol", "diesel",
+    "lpg", "electricity", "power", "water", "price", "prices", "fee", "fees",
+    "toll", "fare", "fine", "fines", "penalty", "rent", "export", "exports",
+    "import", "imports", "trade", "fdi", "investment", "privatize", "privatise",
+    "disinvest", "nationalize", "rupee", "crore", "lakh", "free", "rs", "inr",
+    # Legal, governance, schemes
+    "policy", "policies", "bill", "act", "law", "laws", "rule", "rules",
+    "regulation", "regulations", "amend", "amendment", "repeal", "abolish",
+    "remove", "ban", "restrict", "prohibit", "legalize", "legalise",
+    "decriminalize", "mandate", "mandatory", "compulsory", "require", "limit",
+    "cap", "quota", "reservation", "scheme", "yojana", "program", "programme",
+    "reform", "reforms", "license", "licensing", "permit", "compliance",
+    "governance", "election", "voting", "parliament", "cabinet", "ministry",
+    "government", "govt", "state", "central", "union", "municipal",
+    "panchayat", "court", "police", "army", "defence", "defense", "agnipath",
+    "border", "visa", "citizenship", "waqf", "caa", "ucc", "nrc", "dpdp",
+    "nep", "ayushman", "pmjay", "mgnrega", "kisan", "ordinance", "gazette",
+    # Public sectors & groups
+    "farmer", "farmers", "agriculture", "agri", "crop", "crops", "ration",
+    "pds", "health", "healthcare", "hospital", "medicine", "education",
+    "school", "schools", "college", "university", "student", "students",
+    "teacher", "teachers", "job", "jobs", "employment", "unemployment",
+    "labour", "labor", "worker", "workers", "gig", "startup", "msme",
+    "corporate", "bank", "banks", "banking", "insurance", "ev", "solar",
+    "renewable", "carbon", "emission", "emissions", "plastic", "pollution",
+    "environment", "forest", "land", "housing", "highway", "rail", "railway",
+    "metro", "bus", "airport", "transport", "parking", "traffic", "telecom",
+    "internet", "data", "privacy", "crypto", "betting", "gambling", "tobacco",
+    "alcohol", "liquor", "women", "senior", "elderly", "rural", "urban",
+    "welfare", "taxpayer", "commuter", "driver", "citizen", "citizens",
+    "public", "retirement", "vehicle", "vehicles", "car", "cars", "suv",
+}
+
+_POLICY_ACTION_WORDS = {
+    "increase", "decrease", "reduce", "raise", "cut", "remove", "abolish",
+    "ban", "introduce", "launch", "implement", "make", "give", "provide",
+    "waive", "mandate", "limit", "cap", "expand", "scrap", "allow",
+    "legalize", "legalise", "privatize", "privatise", "subsidize", "subsidise",
+    "tax", "charge", "replace", "extend", "double", "halve", "freeze",
+    "hike", "lower", "enact", "draft", "restrict", "prohibit", "exempt",
+    "repeal", "amend", "enforce", "build", "fund", "allocate", "slash",
+}
+
+
+def is_non_policy_prompt(text: str) -> bool:
+    """Return True if user text is NOT a policy proposal (greetings, trivia, code, gibberish, etc.)."""
+    import re
+
+    raw = (text or "").strip()
+    if not raw:
+        return True
+
+    # Uploaded document prompts are already validated strictly by document_parser.py
+    if "[uploaded document:" in raw.lower():
+        return False
+
+    lower = re.sub(r"\s+", " ", raw.lower()).strip(" ?!.,;:")
+    words = re.findall(r"[a-z0-9]+", lower)
+    if len(words) < 2:
+        return True
+
+    # Block obvious casual greetings / off-topic requests when no strong policy intent exists
+    word_set = set(words)
+    action_hits = word_set & _POLICY_ACTION_WORDS
+    policy_hits = word_set & _POLICY_KEYWORDS
+
+    if lower in _CASUAL_OR_OFFTOPIC_PHRASES:
+        return True
+    if any(p in lower for p in _CASUAL_OR_OFFTOPIC_PHRASES if len(p) >= 6) and not action_hits:
+        return True
+
+    # Block pure factual/definition questions with no policy proposal action
+    question_starters = (
+        "what is ", "what are ", "who is ", "who was ", "when was ", "where is ",
+        "explain ", "define ", "tell me about ", "how does ", "why is ", "can you tell ",
+    )
+    if lower.startswith(question_starters) and not action_hits:
+        return True
+
+    # Require at least one clear policy/governance/sector keyword
+    if not policy_hits:
+        return True
+
+    # Multi-word short inputs with only a sector word (e.g. "my car", "good school") are not policies
+    if len(words) <= 3 and not action_hits and not (word_set & {"tax", "gst", "subsidy", "law", "bill", "act", "policy", "scheme", "reservation", "quota", "ban", "waiver", "pension", "tariff", "toll"}):
+        return True
+
+    return False
+
+
 def is_non_india_policy(text: str) -> bool:
     """Check if policy is explicitly for non-India countries"""
     non_india_keywords = [
@@ -492,6 +611,12 @@ def handle_simulation(data):
         )
 
         # Check if policy is explicitly for non-India countries
+        if is_non_policy_prompt(policy.text):
+            return {
+                "error": NOT_A_POLICY_MESSAGE,
+                "error_type": "not_a_policy",
+            }, 400
+
         if is_non_india_policy(policy.text):
             return {
                 "error": "PolicyAgentX is specifically designed for Indian government policies only. Please enter an India-specific policy."
@@ -639,6 +764,12 @@ def handle_simulation_with_rag(data):
         is_advanced = data.get("advanced_analysis", False)
         
         # Check if India policy
+        if is_non_policy_prompt(policy_text):
+            return {
+                "error": NOT_A_POLICY_MESSAGE,
+                "error_type": "not_a_policy",
+            }, 400
+
         if is_non_india_policy(policy_text):
             return {
                 "error": "PolicyAgentX is specifically designed for Indian government policies only."
@@ -814,6 +945,12 @@ def handle_orchestrated_analysis(data):
         policy_text = data.get("text", "")
         
         # Check if India policy
+        if is_non_policy_prompt(policy_text):
+            return {
+                "error": NOT_A_POLICY_MESSAGE,
+                "error_type": "not_a_policy",
+            }, 400
+
         if is_non_india_policy(policy_text):
             return {
                 "error": "PolicyAgentX is specifically designed for Indian government policies only."
@@ -891,6 +1028,12 @@ def handle_improve_policy(data):
     try:
         original_policy = data.get("text", "").strip()
         
+        if is_non_policy_prompt(original_policy):
+            return {
+                "error": NOT_A_POLICY_MESSAGE,
+                "error_type": "not_a_policy",
+            }, 400
+
         if is_non_india_policy(original_policy):
             return {"error": "PolicyAgentX is specifically designed for Indian government policies only."}, 400
         

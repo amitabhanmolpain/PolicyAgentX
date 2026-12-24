@@ -1,11 +1,13 @@
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface Message {
   id: string;
   role: "user" | "assistant";
   content: string;
+  variant?: "default" | "blocked";
 }
 
 interface ChatMessageListProps {
@@ -19,6 +21,7 @@ const ChatMessageList: React.FC<ChatMessageListProps> = ({ messages, loading }) 
       <AnimatePresence initial={false}>
         {messages.map((message) => {
           const isUser = message.role === "user";
+          const isBlocked = !isUser && message.variant === "blocked";
           return (
             <motion.div
               key={message.id}
@@ -38,10 +41,12 @@ const ChatMessageList: React.FC<ChatMessageListProps> = ({ messages, loading }) 
                     "mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded border text-[11px] font-mono font-medium",
                     isUser
                       ? "border-primary bg-primary text-primary-foreground"
-                      : "border-border bg-secondary text-muted-foreground"
+                      : isBlocked
+                        ? "border-warning/40 bg-warning-subtle text-warning"
+                        : "border-border bg-secondary text-muted-foreground"
                   )}
                 >
-                  {isUser ? "U" : "PX"}
+                  {isUser ? "U" : isBlocked ? <ShieldAlert className="h-3.5 w-3.5" /> : "PX"}
                 </div>
 
                 <div
@@ -49,9 +54,16 @@ const ChatMessageList: React.FC<ChatMessageListProps> = ({ messages, loading }) 
                     "rounded-lg border px-4 py-2.5 text-sm leading-relaxed shadow-sm",
                     isUser
                       ? "border-accent/25 bg-info-subtle text-foreground"
-                      : "border-border bg-card text-foreground"
+                      : isBlocked
+                        ? "border-warning/40 bg-warning-subtle text-foreground"
+                        : "border-border bg-card text-foreground"
                   )}
                 >
+                  {isBlocked && (
+                    <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-warning">
+                      Policy input required
+                    </p>
+                  )}
                   <p className="whitespace-pre-wrap">{message.content}</p>
                 </div>
               </div>
