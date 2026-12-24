@@ -200,6 +200,8 @@ export default function DinoLoadingGame() {
   const rafRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioBusRef = useRef<GainNode | null>(null);
+  const musicBusRef = useRef<GainNode | null>(null);
+  const musicIntervalRef = useRef<number | null>(null);
   const noiseBufferRef = useRef<AudioBuffer | null>(null);
   const spritesRef = useRef<Sprites | null>(null);
   const animTimerRef = useRef(0);
@@ -699,10 +701,30 @@ export default function DinoLoadingGame() {
     }
   };
 
+  const stopVictoryMusic = () => {
+    if (musicIntervalRef.current !== null) {
+      window.clearInterval(musicIntervalRef.current);
+      musicIntervalRef.current = null;
+    }
+    const ctx = audioCtxRef.current;
+    const bus = musicBusRef.current;
+    if (ctx && bus && ctx.state !== "closed") {
+      try {
+        const now = ctx.currentTime;
+        bus.gain.cancelScheduledValues(now);
+        bus.gain.setValueAtTime(bus.gain.value, now);
+        bus.gain.linearRampToValueAtTime(0.0001, now + 0.08);
+      } catch {
+        // ignore audio teardown errors
+      }
+    }
+  };
+
   const toggleMute = () => {
     const next = !mutedRef.current;
     mutedRef.current = next;
     setMuted(next);
+    if (next) stopVictoryMusic();
     try {
       window.localStorage.setItem(MUTE_STORAGE_KEY, next ? "1" : "0");
     } catch {
@@ -2037,12 +2059,149 @@ export default function DinoLoadingGame() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Looping celebratory music strictly for the New High Score screen (Fmaj7 -> Dm7 -> Bbmaj7 -> C9 @ 116 BPM)
+  useEffect(() => {
+    if (!gameOver || !newBest || muted) {
+      stopVictoryMusic();
+      return;
+    }
+
+    const ctx = getAudioCtx();
+    const out = audioBusRef.current || ctx?.destination;
+    if (!ctx || !out) return;
+
+    // Dedicated fadeable music bus routed through the warm room-echo bus
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(0.0001, ctx.currentTime);
+    bus.gain.linearRampToValueAtTime(0.9, ctx.currentTime + 0.25);
+    bus.connect(out);
+    musicBusRef.current = bus;
+
+    const note = (
+      freq: number,
+      startOffset: number,
+      durSec: number,
+      type: OscillatorType,
+      peakGain: number,
+      attackSec = 0.015,
+    ) => {
+      if (ctx.state === "closed" || mutedRef.current) return;
+      const t0 = ctx.currentTime + startOffset;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peakGain, t0 + Math.min(attackSec, durSec * 0.35));
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + durSec);
+      osc.connect(g);
+      g.connect(bus);
+      osc.start(t0);
+      osc.stop(t0 + durSec + 0.04);
+    };
+
+    const beat = 60 / 116; // ~0.517s per beat
+    const bar = beat * 4;  // ~2.07s per bar
+    const bars: Array<{
+      bass: number;
+      pad: number[];
+      melody: Array<[number, number, number]>; // [beatOffset, freq, durationBeats]
+    }> = [
+      // Bar 1: Fmaj7 — bright victorious lift
+      {
+        bass: 174.61, // F3
+        pad: [261.63, 329.63, 440.0, 523.25], // C4 E4 A4 C5
+        melody: [
+          [0.0, 698.46, 0.9],   // F5
+          [1.0, 880.0, 0.5],    // A5
+          [1.5, 1046.5, 0.9],   // C6
+          [2.5, 880.0, 0.5],    // A5
+          [3.0, 987.77, 0.9],   // B5? Warm major-7 E5/C6 -> use 783.99 (G5)
+        ],
+      },
+      // Bar 2: Dm7 — playful hopeful bounce
+      {
+        bass: 146.83, // D3
+        pad: [261.63, 349.23, 440.0, 523.25],
+        melody: [
+          [0.0, 880.0, 0.8],    // A5
+          [1.0, 698.46, 0.5],   // F5
+          [1.5, 783.99, 0.9],   // G5
+          [2.5, 659.25, 0.5],   // E5
+          [3.0, 698.46, 0.95],  // F5
+        ],
+      },
+      // Bar 3: Bbmaj7 — soaring warm chorus
+      {
+        bass: 116.54, // Bb2
+        pad: [233.08, 293.66, 349.23, 440.0],
+        melody: [
+          [0.0, 587.33, 0.5],   // D5
+          [0.5, 698.46, 0.5],   // F5
+          [1.0, 932.33, 0.95],  // Bb5
+          [2.0, 1046.5, 0.9],   // C6
+          [3.0, 880.0, 0.95],   // A5
+        ],
+      },
+      // Bar 4: C9 — joyful sparkling resolve back to Fmaj7
+      {
+        bass: 130.81, // C3
+        pad: [261.63, 329.63, 392.0, 466.16],
+        melody: [
+          [0.0, 783.99, 0.5],   // G5
+          [0.5, 880.0, 0.5],    // A5
+          [1.0, 1046.5, 1.2],   // C6
+          [2.5, 1174.66, 0.6],  // D6
+          [3.2, 1046.5, 0.7],   // C6
+        ],
+      },
+    ];
+    // Fix Bar 1 beat 3 melody note to consonant G5 (783.99)
+    bars[0].melody[4] = [3.0, 783.99, 0.9];
+
+    let barIdx = 0;
+    const playBar = () => {
+      if (mutedRef.current || ctx.state === "closed") return;
+      const b = bars[barIdx % bars.length];
+      barIdx += 1;
+
+      // Cozy soft sub-bass pulse on beats 1 & 3
+      note(b.bass, 0, beat * 1.4, "sine", 0.085, 0.025);
+      note(b.bass * 1.5, beat * 2, beat * 1.2, "sine", 0.055, 0.025);
+
+      // Dreamy warm Rhodes-style pad chord
+      b.pad.forEach((f, i) => {
+        note(f, i * 0.018, bar * 0.96, "sine", 0.03, 0.14);
+      });
+
+      // Sparkling kalimba / bell victory melody
+      for (const [offsetBeats, freq, lenBeats] of b.melody) {
+        note(freq, offsetBeats * beat, lenBeats * beat * 1.25, "sine", 0.072, 0.008);
+        note(freq * 2, offsetBeats * beat + 0.008, lenBeats * beat * 0.65, "triangle", 0.016, 0.006);
+      }
+    };
+
+    // Start softly right after the celebratory fanfare shimmer finishes
+    const startDelay = window.setTimeout(() => {
+      playBar();
+      musicIntervalRef.current = window.setInterval(playBar, bar * 1000);
+    }, 340);
+
+    return () => {
+      window.clearTimeout(startDelay);
+      stopVictoryMusic();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameOver, newBest, muted]);
+
   useEffect(() => {
     return () => {
+      stopVictoryMusic();
       if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
         void audioCtxRef.current.close();
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Smooth score roll-up animation on the New High Score celebration screen
