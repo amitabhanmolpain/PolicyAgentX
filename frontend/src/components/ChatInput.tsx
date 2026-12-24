@@ -161,9 +161,9 @@ const ChatInput: React.FC<ChatInputProps> = ({
             />
             <span className="hidden sm:inline text-xs text-muted-foreground">
               {isUploading
-                ? "Reading document..."
+                ? "Validating policy document..."
                 : onUpload
-                  ? "PDF, DOCX, TXT, CSV, JSON (or drag & drop)"
+                  ? "Policy docs only: PDF, DOCX, TXT, MD, CSV, JSON (max 10 MB)"
                   : "Enter to simulate"}
             </span>
           </div>

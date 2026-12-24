@@ -354,15 +354,16 @@ export const SimulatePolicyPage = () => {
         truncated: extracted.truncated,
         text: extracted.text,
       });
+      const docType = extracted.validation?.document_type || "Policy document";
       toast({
-        title: "Document attached",
-        description: `Extracted ${(extracted.char_count / 1000).toFixed(1)}k chars from ${extracted.filename}. Press Send to simulate.`,
+        title: "Policy document verified",
+        description: `${docType} · ${(extracted.char_count / 1000).toFixed(1)}k chars from ${extracted.filename}. Press Send to simulate.`,
       });
     } catch (error) {
-      const msg = error instanceof Error ? error.message : "Failed to read document.";
+      const msg = error instanceof Error ? error.message : "Failed to validate document.";
       toast({
         variant: "destructive",
-        title: "Upload failed",
+        title: "Document rejected",
         description: msg,
       });
     } finally {
