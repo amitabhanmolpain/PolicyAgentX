@@ -788,14 +788,19 @@ def handle_simulation_with_rag(data):
 # 📄 PDF HANDLER
 # ==============================
 def handle_pdf_upload(file):
+    """Extract clean text from an uploaded policy document (PDF, DOCX, TXT, MD, CSV, JSON)."""
     if not file:
         return {"error": "No file uploaded"}, 400
 
     try:
-        content = file.read().decode("utf-8", errors="ignore")
-        return {"text": content}, 200
+        from app.services.document_parser import extract_document_text
+
+        result = extract_document_text(file)
+        return result, 200
+    except ValueError as exc:
+        return {"error": str(exc)}, 400
     except Exception as e:
-        return {"error": str(e)}, 500
+        return {"error": f"Failed to read document: {str(e)}"}, 500
 
 
 # ==============================

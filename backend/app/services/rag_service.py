@@ -67,21 +67,27 @@ class RAGService:
         return metadata
 
     def ingest_pdf(self, file_storage: FileStorage) -> Dict[str, Any]:
-        if not file_storage or not getattr(file_storage, "filename", None):
-            raise ValueError("No file uploaded")
+        """Validate, extract, chunk, and index an uploaded document (PDF, DOCX, TXT, MD, CSV, JSON)."""
+        from langchain_core.documents import Document
+        from app.services.document_parser import extract_document_text
 
-        if not file_storage.filename.lower().endswith(".pdf"):
-            raise ValueError("Only PDF uploads are supported")
-
-        safe_name = secure_filename(file_storage.filename)
+        extracted = extract_document_text(file_storage)
+        safe_name = extracted["filename"]
         upload_id = uuid.uuid4().hex
         upload_path = self.upload_dir / upload_id / safe_name
         upload_path.parent.mkdir(parents=True, exist_ok=True)
-        file_storage.save(str(upload_path))
+        upload_path.write_text(extracted["text"], encoding="utf-8")
 
-        documents = self.pipeline.load_documents(upload_path.parent)
-        if not documents:
-            raise ValueError("No readable documents were found in the uploaded file")
+        documents = [
+            Document(
+                page_content=extracted["text"],
+                metadata={
+                    "source": safe_name,
+                    "extension": extracted["extension"],
+                    "page_count": extracted["page_count"],
+                },
+            )
+        ]
 
         chunks = self.pipeline.chunk_documents(documents)
         if not chunks:
@@ -102,8 +108,10 @@ class RAGService:
             )
 
         return {
-            "message": "PDF indexed successfully",
+            "message": f"{safe_name} indexed successfully",
             "filename": safe_name,
+            "extension": extracted["extension"],
+            "page_count": extracted["page_count"],
             "chunks_indexed": len(chunks),
             "collection": self.collection_name,
             "persist_dir": str(self.persist_dir),

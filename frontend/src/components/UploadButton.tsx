@@ -1,13 +1,17 @@
 import React from "react";
-import { Paperclip } from "lucide-react";
+import { Loader2, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
+
+export const SUPPORTED_DOCUMENT_ACCEPT =
+  ".pdf,.docx,.txt,.md,.csv,.json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/csv,application/json";
 
 interface UploadButtonProps {
   onUpload?: (file: File) => void;
   disabled?: boolean;
+  loading?: boolean;
 }
 
-const UploadButton: React.FC<UploadButtonProps> = ({ onUpload, disabled }) => {
+const UploadButton: React.FC<UploadButtonProps> = ({ onUpload, disabled, loading }) => {
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const handleClick = () => {
@@ -29,18 +33,19 @@ const UploadButton: React.FC<UploadButtonProps> = ({ onUpload, disabled }) => {
         ref={fileInputRef}
         onChange={handleFileChange}
         className="hidden"
-        accept="application/pdf"
+        accept={SUPPORTED_DOCUMENT_ACCEPT}
       />
       <Button
         type="button"
         variant="ghost"
         size="icon"
-        aria-label="Upload PDF document"
+        aria-label="Upload policy document"
+        title="Upload document (PDF, DOCX, TXT, MD, CSV, JSON)"
         onClick={handleClick}
-        disabled={disabled}
+        disabled={disabled || loading}
         className="h-8 w-8 text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors"
       >
-        <Paperclip className="h-4 w-4" />
+        {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
       </Button>
     </div>
   );

@@ -22,7 +22,7 @@ const introMessage: Message = {
   id: "rag-intro",
   role: "assistant",
   content:
-    "Upload a PDF policy document and ask questions against it. Relevant passages are retrieved from ChromaDB to ground each answer.",
+    "Upload a policy document (PDF, DOCX, TXT, MD, CSV, or JSON) and ask questions against it. Relevant passages are retrieved from ChromaDB to ground each answer.",
 };
 
 const isStaleRagErrorMessage = (msg: Message): boolean => {
@@ -181,7 +181,7 @@ const RagChatPage = () => {
             <p className="section-eyebrow">Document Q&amp;A</p>
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">Policy Assistant</h1>
             <p className="max-w-2xl text-sm text-muted-foreground">
-              Upload a PDF policy draft, index it once, and query specific clauses with grounded retrieval.
+              Upload a policy draft (PDF, DOCX, TXT, MD, CSV, or JSON), index it once, and query specific clauses with grounded retrieval.
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-2">
               <span className={uploadedFileName ? "status-badge-positive" : "status-badge-neutral"}>
@@ -234,7 +234,12 @@ const RagChatPage = () => {
 
       <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-background/95 backdrop-blur-md">
         <div className="mx-auto w-full max-w-5xl px-4 py-3 sm:px-6">
-          <ChatInput onSendMessage={handleSendMessage} onUpload={handleUpload} isLoading={loading || uploading} />
+          <ChatInput
+            onSendMessage={handleSendMessage}
+            onUpload={handleUpload}
+            isLoading={loading}
+            isUploading={uploading}
+          />
         </div>
       </div>
     </div>

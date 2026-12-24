@@ -1,11 +1,11 @@
 import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import ChatMessageList from "@/components/ChatMessageList";
-import ChatInput from "@/components/ChatInput";
+import ChatInput, { type AttachedDocument } from "@/components/ChatInput";
 import SimulateResult from "@/components/SimulateResult";
 import DinoLoadingGame from "@/components/DinoLoadingGame";
 import SimulateErrorBoundary from "@/components/SimulateErrorBoundary";
-import { simulatePolicy, SimulationResult } from "@/lib/api";
+import { extractPolicyDocument, simulatePolicy, SimulationResult } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { RotateCcw, AlertTriangle, X } from "lucide-react";
@@ -112,6 +112,8 @@ export const SimulatePolicyPage = () => {
   const [region, setRegion] = useState("India");
   const [duration, setDuration] = useState(12);
   const [loading, setLoading] = useState(false);
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [attachedDoc, setAttachedDoc] = useState<(AttachedDocument & { text: string }) | null>(null);
   const [showResults, setShowResults] = useState(false);
   const [, setShowIndiaWarning] = useState(false);
   const [hasControversialPolicy, setHasControversialPolicy] = useState(false);
@@ -290,6 +292,7 @@ export const SimulatePolicyPage = () => {
     ]);
     setShowResults(false);
     setApiResults(null);
+    setAttachedDoc(null);
     setHasControversialPolicy(false);
     setDismissedResultAlert(false);
     setEmergencyAlertActive(false);
@@ -301,12 +304,59 @@ export const SimulatePolicyPage = () => {
     stopEmergencyAlarm();
   };
 
+  const handleDocumentUpload = async (file: File) => {
+    setUploadingDoc(true);
+    try {
+      const extracted = await extractPolicyDocument(file);
+      setAttachedDoc({
+        filename: extracted.filename,
+        extension: extracted.extension,
+        charCount: extracted.char_count,
+        pageCount: extracted.page_count,
+        truncated: extracted.truncated,
+        text: extracted.text,
+      });
+      toast({
+        title: "Document attached",
+        description: `Extracted ${(extracted.char_count / 1000).toFixed(1)}k chars from ${extracted.filename}. Press Send to simulate.`,
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Failed to read document.";
+      toast({
+        variant: "destructive",
+        title: "Upload failed",
+        description: msg,
+      });
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
+
   const handleSendMessage = async (content: string) => {
+    const docSnapshot = attachedDoc;
+    const trimmed = content.trim();
+    if (!trimmed && !docSnapshot) return;
+
+    // Limit raw text sent to the LLM prompt while keeping user message concise
+    const docExcerpt = docSnapshot ? docSnapshot.text.slice(0, 12000) : "";
+    const policyPrompt = docSnapshot
+      ? trimmed
+        ? `${trimmed}\n\n[Uploaded Document: ${docSnapshot.filename}]\n${docExcerpt}`
+        : `[Uploaded Document: ${docSnapshot.filename}]\n${docExcerpt}`
+      : trimmed;
+
+    const displayMessage = docSnapshot
+      ? trimmed
+        ? `Attached: ${docSnapshot.filename}\n\n${trimmed}`
+        : `Simulate uploaded policy document: ${docSnapshot.filename}`
+      : trimmed;
+
+    setAttachedDoc(null);
     setShowResults(false);
     setDismissedResultAlert(false);
     setLoading(true);
 
-    const userMsg: Message = { id: Date.now().toString(), role: "user", content };
+    const userMsg: Message = { id: Date.now().toString(), role: "user", content: displayMessage };
     setMessages((prev) => [...prev, userMsg]);
 
     const thinkingMsg: Message = {
@@ -325,8 +375,8 @@ export const SimulatePolicyPage = () => {
       "singapore", "thailand", "vietnam", "malaysia",
     ];
 
-    const lower = content.toLowerCase();
-    const isNonIndiaPolicy = nonIndiaKeywords.some((keyword) => lower.includes(keyword));
+    const lower = policyPrompt.toLowerCase();
+    const isNonIndiaPolicy = !docSnapshot && nonIndiaKeywords.some((keyword) => lower.includes(keyword));
 
     if (isNonIndiaPolicy) {
       setLoading(false);
@@ -374,7 +424,7 @@ export const SimulatePolicyPage = () => {
 
     try {
       const result = await simulatePolicy({
-        text: content,
+        text: policyPrompt,
         region: extractedRegion,
       });
 
@@ -941,7 +991,14 @@ export const SimulatePolicyPage = () => {
       {/* Fixed Bottom Composer */}
       <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-background/95 backdrop-blur-md">
         <div className="mx-auto w-full max-w-5xl px-4 py-3 sm:px-6">
-          <ChatInput onSendMessage={handleSendMessage} isLoading={loading} />
+          <ChatInput
+            onSendMessage={handleSendMessage}
+            onUpload={handleDocumentUpload}
+            isLoading={loading}
+            isUploading={uploadingDoc}
+            attachedDocument={attachedDoc}
+            onRemoveAttachment={() => setAttachedDoc(null)}
+          />
         </div>
       </div>
     </div>
