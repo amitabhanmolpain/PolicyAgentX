@@ -275,7 +275,11 @@ export default function DinoLoadingGame() {
   const [airBoostReady, setAirBoostReady] = useState(true);
   const [gameOver, setGameOver] = useState(false);
   const [newBest, setNewBest] = useState(false);
+  const [previousBest, setPreviousBest] = useState(0);
+  const [displayBestScore, setDisplayBestScore] = useState(0);
   const [muted, setMuted] = useState(() => loadMuted());
+  const newBestRef = useRef(false);
+  const celebrationTimerRef = useRef(0);
 
   const fever = combo >= 3 && !gameOver;
 
@@ -622,9 +626,13 @@ export default function DinoLoadingGame() {
     flashAlphaRef.current = 0;
     milestoneWaveRef.current = 0;
     gameOverRef.current = false;
+    newBestRef.current = false;
+    celebrationTimerRef.current = 0;
 
     setGameOver(false);
     setNewBest(false);
+    setPreviousBest(0);
+    setDisplayBestScore(0);
     syncHud();
   };
 
@@ -1916,14 +1924,29 @@ export default function DinoLoadingGame() {
           spawnRing(dinoBox.left + 22, (dinoBox.top + dinoBox.bottom) / 2, 12, "#F97316", 0.45);
           spawnBurst(dinoBox.left + 22, (dinoBox.top + dinoBox.bottom) / 2, 22, "#F97316", 85, 280, 2.5, 6, 480, Math.PI * 2, 0, "spark");
           spawnBurst(dinoBox.left + 22, (dinoBox.top + dinoBox.bottom) / 2, 12, "#2DD4BF", 55, 210, 2.5, 5, 520, Math.PI * 2, 0, "dot");
-          sfx.hit();
-
           const finalScore = Math.floor(scoreRef.current);
-          if (finalScore > bestScoreRef.current) {
+          const prevBest = bestScoreRef.current;
+          if (finalScore > prevBest && finalScore > 0) {
             bestScoreRef.current = finalScore;
             saveBestScore(finalScore);
+            newBestRef.current = true;
+            celebrationTimerRef.current = 0.7;
+            setPreviousBest(prevBest);
+            setDisplayBestScore(prevBest);
             setNewBest(true);
             beatBestRef.current = true;
+            milestoneWaveRef.current = 1;
+            triggerFlash("#FDE68A", 0.28);
+            // Celebratory golden confetti cannons from both sides!
+            const confettiColors = ["#FDE047", "#FBBF24", "#34D399", "#FB7185", "#38BDF8"];
+            confettiColors.forEach((col) => {
+              spawnBurst(90, GROUND_Y - 10, 7, col, 140, 320, 3, 5.8, 320, Math.PI * 0.48, -Math.PI * 0.32, "dot");
+              spawnBurst(WORLD_WIDTH - 90, GROUND_Y - 10, 7, col, 140, 320, 3, 5.8, 320, Math.PI * 0.48, -Math.PI * 0.68, "dot");
+            });
+            spawnBurst(WORLD_WIDTH * 0.5, 76, 16, "#FEF08A", 80, 250, 4.5, 8, 160, Math.PI * 2, 0, "star");
+            sfx.newBest();
+          } else {
+            sfx.hit();
           }
           setGameOver(true);
           syncHud();
@@ -1959,6 +1982,21 @@ export default function DinoLoadingGame() {
           crashVYRef.current -= 1200 * delta;
           crashYRef.current = Math.max(0, crashYRef.current + crashVYRef.current * delta);
           crashSpinRef.current = Math.max(-0.42, crashSpinRef.current - delta * 2.2);
+        }
+
+        // Ongoing golden fireworks & falling confetti during New High Score screen
+        if (newBestRef.current) {
+          celebrationTimerRef.current -= delta;
+          if (celebrationTimerRef.current <= 0) {
+            celebrationTimerRef.current = 0.85 + Math.random() * 0.45;
+            const fx = 110 + Math.random() * (WORLD_WIDTH - 220);
+            const fy = 26 + Math.random() * 72;
+            const colors = ["#FDE047", "#FBBF24", "#34D399", "#FB7185", "#38BDF8"];
+            const col = colors[Math.floor(Math.random() * colors.length)];
+            spawnRing(fx, fy, 4, col, 0.42);
+            spawnBurst(fx, fy, 10, col, 55, 165, 3, 5.5, 180, Math.PI * 2, 0, "star");
+            spawnBurst(fx, fy, 6, "#FEF9C3", 40, 120, 2, 3.8, 210, Math.PI * 2, 0, "spark");
+          }
         }
       }
 
@@ -2001,6 +2039,26 @@ export default function DinoLoadingGame() {
       }
     };
   }, []);
+
+  // Smooth score roll-up animation on the New High Score celebration screen
+  useEffect(() => {
+    if (!gameOver || !newBest) return;
+    const target = bestScore;
+    const startVal = previousBest;
+    const durationMs = 820;
+    const startTime = performance.now();
+    let frameId = 0;
+
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs);
+      // Smooth ease-out cubic
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplayBestScore(Math.round(startVal + (target - startVal) * eased));
+      if (t < 1) frameId = requestAnimationFrame(step);
+    };
+    frameId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frameId);
+  }, [gameOver, newBest, bestScore, previousBest]);
 
   return (
     <div className="space-y-3">
@@ -2077,12 +2135,76 @@ export default function DinoLoadingGame() {
           <canvas ref={canvasRef} className="block w-full" />
         </div>
 
-        {gameOver && (
+        {gameOver && newBest && (
+          <div
+            className="absolute inset-0 flex items-center justify-center p-3 backdrop-blur-[2px] animate-in fade-in duration-300"
+            style={{
+              background:
+                "radial-gradient(circle at 50% 42%, rgba(251, 191, 36, 0.24) 0%, rgba(16, 13, 8, 0.80) 68%)",
+            }}
+          >
+            <div className="relative flex flex-col items-center rounded-2xl border border-amber-400/55 bg-[#14110b]/92 px-6 py-4 text-center shadow-[0_0_40px_-8px_rgba(251,191,36,0.45)] min-w-[272px] max-w-[340px] w-full animate-in zoom-in-90 duration-300 overflow-hidden">
+              {/* Spinning golden sunbeam behind trophy */}
+              <div className="relative flex h-16 w-16 items-center justify-center mb-1">
+                <div className="hs-sunburst pointer-events-none absolute -inset-7 rounded-full opacity-90" />
+                <img
+                  src="/dino/trophy.png"
+                  alt="Champion trophy"
+                  className="hs-trophy-float relative z-10 h-14 w-auto object-contain select-none"
+                />
+              </div>
+
+              <p className="hs-gold-text text-xs font-extrabold uppercase tracking-[0.2em]">
+                New High Score!
+              </p>
+
+              <div className="mt-1 flex items-center justify-center gap-2">
+                <span className="text-3xl font-extrabold tabular-nums text-white leading-none">
+                  {displayBestScore}
+                </span>
+                {previousBest > 0 && bestScore > previousBest && (
+                  <span className="inline-flex items-center rounded-full border border-emerald-400/40 bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold tabular-nums text-emerald-300">
+                    +{bestScore - previousBest}
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-2.5 grid w-full grid-cols-3 gap-2 rounded-lg border border-amber-400/20 bg-black/35 px-3 py-2 text-[11px] tabular-nums">
+                <div>
+                  <p className="text-[9px] uppercase tracking-wider text-amber-200/65">Prev Best</p>
+                  <p className="font-semibold text-amber-50">{previousBest}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] uppercase tracking-wider text-amber-200/65">Coins</p>
+                  <p className="font-semibold text-amber-300">{coins}</p>
+                </div>
+                <div>
+                  <p className="text-[9px] uppercase tracking-wider text-amber-200/65">Combo</p>
+                  <p className="font-semibold text-emerald-300">{maxCombo}x</p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerJumpInput();
+                }}
+                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 hover:brightness-105 active:brightness-95 text-slate-950 font-bold text-xs py-2 px-4 transition-all shadow-md"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Play Again
+              </button>
+            </div>
+          </div>
+        )}
+
+        {gameOver && !newBest && (
           <div className="absolute inset-0 bg-[#0b0f18]/72 backdrop-blur-[2px] flex items-center justify-center p-4 animate-in fade-in duration-200">
             <div className="rounded-xl border border-slate-700/90 bg-[#131826]/95 px-6 py-4 text-center shadow-2xl space-y-3 min-w-[238px] animate-in zoom-in-95 duration-200">
               <div className="space-y-0.5">
                 <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-rose-400">
-                  {newBest ? "New High Score!" : "Game Over"}
+                  Game Over
                 </p>
                 <p className="text-2xl font-bold tabular-nums text-white leading-tight">{score}</p>
               </div>

@@ -253,6 +253,52 @@
     }
   }
 
+  .hs-sunburst {
+    background: repeating-conic-gradient(
+      from 0deg,
+      rgba(251, 191, 36, 0.28) 0deg 12deg,
+      transparent 12deg 28deg
+    );
+    mask-image: radial-gradient(circle, black 18%, transparent 72%);
+    -webkit-mask-image: radial-gradient(circle, black 18%, transparent 72%);
+    animation: hs-spin 16s linear infinite;
+  }
+
+  .hs-trophy-float {
+    animation: hs-float 2.4s ease-in-out infinite;
+    filter: drop-shadow(0 8px 18px rgba(251, 191, 36, 0.45));
+  }
+
+  .hs-gold-text {
+    background: linear-gradient(90deg, #fde68a 0%, #fbbf24 38%, #fef3c7 50%, #f59e0b 65%, #fde68a 100%);
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: hs-shimmer 2.8s linear infinite;
+  }
+
+  @keyframes hs-spin {
+    100% {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes hs-float {
+    0%, 100% {
+      transform: translateY(0px) scale(1);
+    }
+    50% {
+      transform: translateY(-5px) scale(1.04);
+    }
+  }
+
+  @keyframes hs-shimmer {
+    100% {
+      background-position: 200% center;
+    }
+  }
+
   .panel-subtle {
     @apply bg-surface-subtle border border-border/80 rounded-lg;
   }
