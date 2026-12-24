@@ -1251,3 +1251,101 @@ Be intellectually rigorous. Identify REAL tradeoffs, not generic improvements.
     except Exception as e:
         print(f"❌ Error in handle_improve_policy: {traceback.format_exc()}")
         return {"error": f"Policy improvement failed: {str(e)}"}, 500
+
+
+def handle_overview_stats():
+    """Return real-time Home screen metrics aggregated from MongoDB and local ChromaDB."""
+    import os
+    import re
+    import sqlite3
+
+    try:
+        projection = {
+            "policy_text": 1,
+            "risk_confidence": 1,
+            "conflict_alert": 1,
+            "is_alert": 1,
+            "region": 1,
+            "risk.hotspot_states": 1,
+            "protest_risk_section.high_risk_states_cities": 1,
+            "timestamp": 1,
+        }
+        docs = list(policy_collection.find({}, projection))
+
+        simulations_run = len(docs)
+        unique_policies = set()
+        regions = set()
+        confidences = []
+        high_risk_alerts = 0
+        latest_timestamp = ""
+
+        def add_region(raw_val):
+            if isinstance(raw_val, list):
+                for item in raw_val:
+                    add_region(item)
+                return
+            if not isinstance(raw_val, str):
+                return
+            # Split comma/pipe lists cleanly and ignore junk punctuation/single letters
+            for part in re.split(r"[,|;]", raw_val):
+                cleaned = re.sub(r"\s+", " ", part).strip(" .'\"()-[]")
+                if len(cleaned) >= 3 and re.search(r"[A-Za-z]{3}", cleaned):
+                    if cleaned.lower() not in {"none", "null", "n/a", "unknown", "india", "all india", "not estimated"}:
+                        regions.add(cleaned.lower())
+
+        for doc in docs:
+            pt = str(doc.get("policy_text") or "").strip().lower()
+            if pt:
+                unique_policies.add(re.sub(r"\s+", " ", pt))
+
+            if doc.get("conflict_alert") or doc.get("is_alert"):
+                high_risk_alerts += 1
+
+            add_region(doc.get("region"))
+            add_region((doc.get("risk") or {}).get("hotspot_states"))
+            add_region((doc.get("protest_risk_section") or {}).get("high_risk_states_cities"))
+
+            rc = doc.get("risk_confidence")
+            if rc is not None:
+                match = re.search(r"\d+(?:\.\d+)?", str(rc))
+                if match:
+                    val = float(match.group(0))
+                    if 0 < val <= 100:
+                        confidences.append(val)
+
+            ts = str(doc.get("timestamp") or "")
+            if ts > latest_timestamp:
+                latest_timestamp = ts
+
+        avg_confidence = round(sum(confidences) / len(confidences), 1) if confidences else None
+
+        # Instant read-only count from local ChromaDB sqlite without loading embedding models
+        rag_chunks = None
+        try:
+            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            chroma_sqlite = os.path.join(base_dir, "chroma_db", "protests", "chroma.sqlite3")
+            if os.path.exists(chroma_sqlite):
+                conn = sqlite3.connect(f"file:{chroma_sqlite}?mode=ro", uri=True, timeout=2.0)
+                try:
+                    cur = conn.execute("SELECT COUNT(*) FROM embeddings")
+                    row = cur.fetchone()
+                    if row is not None:
+                        rag_chunks = int(row[0])
+                finally:
+                    conn.close()
+        except Exception:
+            rag_chunks = None
+
+        return {
+            "simulations_run": simulations_run,
+            "policies_analyzed": len(unique_policies),
+            "regions_modeled": len(regions),
+            "avg_confidence": avg_confidence,
+            "high_risk_alerts": high_risk_alerts,
+            "rag_chunks_indexed": rag_chunks,
+            "last_updated": latest_timestamp or None,
+            "fetched_at": datetime.now().isoformat(),
+        }, 200
+    except Exception as e:
+        print(f"Error in handle_overview_stats: {traceback.format_exc()}")
+        return {"error": f"Failed to load overview stats: {str(e)}"}, 500

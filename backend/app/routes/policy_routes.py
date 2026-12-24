@@ -8,6 +8,7 @@ from app.controllers.policy_controllers import (
     handle_orchestrated_analysis,
     handle_delete_policy,
     handle_improve_policy,
+    handle_overview_stats,
 )
 from app.controllers.stream_controller import stream_simulation
 
@@ -68,6 +69,13 @@ def delete_policy(policy_id):
 def improve():
     """Generate an improved version of a policy and compare impacts"""
     result, status = handle_improve_policy(request.get_json(silent=True) or {})
+    return jsonify(result), status
+
+
+@policy_bp.route("/overview-stats", methods=["GET"])
+def overview_stats():
+    """Real-time KPI metrics aggregated from MongoDB and local RAG store."""
+    result, status = handle_overview_stats()
     return jsonify(result), status
 
 
