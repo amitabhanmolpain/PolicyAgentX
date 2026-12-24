@@ -46,9 +46,9 @@ const ChatMessageList: React.FC<ChatMessageListProps> = ({ messages, loading }) 
 
                 <div
                   className={cn(
-                    "rounded-lg border px-4 py-2.5 text-sm leading-relaxed",
+                    "rounded-lg border px-4 py-2.5 text-sm leading-relaxed shadow-sm",
                     isUser
-                      ? "border-border bg-secondary text-foreground"
+                      ? "border-accent/25 bg-info-subtle text-foreground"
                       : "border-border bg-card text-foreground"
                   )}
                 >

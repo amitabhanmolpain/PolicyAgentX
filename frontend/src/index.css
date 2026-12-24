@@ -81,79 +81,81 @@
     --sidebar-ring: 212 72% 58%;
   }
 
-  /* Light theme — warm paper canvas so white cards lift cleanly */
+  /* Light theme — crisp cool-slate editorial canvas with elevated pure-white cards */
   .light {
-    --background: 40 16% 96%;           /* #F6F5F2 */
-    --foreground: 222 25% 11%;          /* #151922 */
+    --background: 216 25% 97%;          /* #F4F6F9 — clean cool gallery canvas */
+    --foreground: 222 47% 11%;          /* #0F172A — crisp deep ink */
 
     --card: 0 0% 100%;                  /* #FFFFFF */
-    --card-foreground: 222 25% 11%;
+    --card-foreground: 222 47% 11%;
 
-    --surface: 40 14% 98%;              /* #FBFBF9 */
-    --surface-subtle: 40 12% 94%;       /* #F1F0EC */
+    --surface: 0 0% 100%;               /* #FFFFFF */
+    --surface-subtle: 214 32% 95%;      /* #EFF3F8 — cohesive slate tint */
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 25% 11%;
+    --popover-foreground: 222 47% 11%;
 
-    --primary: 222 25% 11%;             /* #151922 */
+    --primary: 222 47% 11%;             /* #0F172A */
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 40 12% 94%;            /* #F1F0EC */
-    --secondary-foreground: 220 14% 30%;
+    --secondary: 214 32% 95%;           /* #EFF3F8 */
+    --secondary-foreground: 215 25% 27%;/* #334155 */
 
-    --muted: 40 12% 94%;
-    --muted-foreground: 220 9% 42%;     /* #616875 */
+    --muted: 214 32% 95%;
+    --muted-foreground: 215 19% 35%;    /* #475569 — sharp WCAG AA contrast */
 
-    --accent: 214 68% 36%;              /* #1E549F — authoritative slate blue */
+    --accent: 221 83% 53%;              /* #2563EB — crisp modern royal blue */
     --accent-foreground: 0 0% 100%;
 
-    --destructive: 0 68% 42%;           /* #B42222 */
+    --destructive: 0 72% 47%;           /* #DC2626 */
     --destructive-foreground: 0 0% 100%;
-    --danger-subtle: 0 70% 96%;
+    --danger-subtle: 0 86% 97%;         /* #FEF2F2 */
 
-    --success: 152 60% 27%;             /* #1B6E46 */
+    --success: 161 94% 24%;             /* #047857 */
     --success-foreground: 0 0% 100%;
-    --success-subtle: 152 46% 94%;
+    --success-subtle: 152 81% 96%;      /* #ECFDF5 */
 
-    --warning: 32 85% 33%;              /* #9C580C */
+    --warning: 32 95% 37%;              /* #B45309 */
     --warning-foreground: 0 0% 100%;
-    --warning-subtle: 38 78% 94%;
+    --warning-subtle: 48 100% 95%;      /* #FFFBEB */
 
-    --info: 214 68% 36%;
+    --info: 221 83% 48%;                /* #1D4ED8 */
     --info-foreground: 0 0% 100%;
-    --info-subtle: 214 60% 95%;
+    --info-subtle: 214 95% 96%;         /* #EFF6FF */
 
-    --border: 220 13% 88%;              /* #DDE0E5 */
-    --input: 220 12% 82%;
-    --ring: 214 68% 36%;
+    --border: 214 32% 89%;              /* #DCE3EC — refined hairline divider */
+    --input: 213 27% 82%;               /* #C5CFDC */
+    --ring: 221 83% 53%;
 
-    --card-shadow: 0 1px 2px hsl(222 25% 11% / 0.04), 0 6px 18px -10px hsl(222 25% 11% / 0.08);
+    --card-shadow:
+      0 1px 2px hsl(222 47% 11% / 0.04),
+      0 4px 14px -4px hsl(222 47% 11% / 0.07);
 
     /* Skeleton Screen tokens (Light theme) */
-    --skeleton-base: 220 14% 92%;
-    --skeleton-band: 220 14% 95%;
-    --skeleton-sheen: hsl(0 0% 100% / 0.82);
+    --skeleton-base: 214 32% 91%;
+    --skeleton-band: 214 32% 95%;
+    --skeleton-sheen: hsl(0 0% 100% / 0.88);
 
-    --chart-grid: 220 12% 89%;
-    --chart-axis: 220 9% 40%;
+    --chart-grid: 214 28% 90%;
+    --chart-axis: 215 16% 42%;
     --chart-tooltip-bg: 0 0% 100%;
-    --chart-tooltip-border: 220 12% 82%;
-    --chart-tooltip-text: 222 25% 11%;
-    --chart-bar-positive: 152 58% 30%;
-    --chart-line-primary: 222 25% 16%;
-    --chart-line-secondary: 214 68% 36%;
-    --chart-line-gdp: 152 58% 30%;
-    --chart-line-employment: 214 68% 38%;
-    --chart-line-sentiment: 32 85% 36%;
+    --chart-tooltip-border: 214 28% 84%;
+    --chart-tooltip-text: 222 47% 11%;
+    --chart-bar-positive: 160 84% 34%;
+    --chart-line-primary: 222 47% 14%;
+    --chart-line-secondary: 221 83% 53%;
+    --chart-line-gdp: 160 84% 34%;
+    --chart-line-employment: 221 83% 53%;
+    --chart-line-sentiment: 32 95% 44%;
 
-    --sidebar-background: 40 20% 98%;
-    --sidebar-foreground: 222 25% 11%;
-    --sidebar-primary: 222 25% 11%;
+    --sidebar-background: 0 0% 100%;
+    --sidebar-foreground: 222 47% 11%;
+    --sidebar-primary: 222 47% 11%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 40 12% 94%;
-    --sidebar-accent-foreground: 222 25% 11%;
-    --sidebar-border: 220 12% 86%;
-    --sidebar-ring: 214 68% 36%;
+    --sidebar-accent: 214 32% 95%;
+    --sidebar-accent-foreground: 222 47% 11%;
+    --sidebar-border: 214 32% 89%;
+    --sidebar-ring: 221 83% 53%;
   }
 }
 
@@ -273,18 +275,24 @@
     -webkit-mask-image: radial-gradient(ellipse 75% 60% at 50% 0%, black 35%, transparent 100%);
   }
 
+  .light .bg-subtle-grid {
+    background-image:
+      linear-gradient(to right, hsl(214 32% 84% / 0.55) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(214 32% 84% / 0.55) 1px, transparent 1px);
+  }
+
   .premium-button-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground px-5 py-2.5 text-sm font-medium transition-colors duration-150;
+    @apply inline-flex items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground px-5 py-2.5 text-sm font-medium transition-all duration-150 shadow-sm;
     @apply hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none;
   }
 
   .premium-button-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-md bg-card text-foreground border border-border px-5 py-2.5 text-sm font-medium transition-colors duration-150;
-    @apply hover:bg-secondary active:bg-muted disabled:opacity-50 disabled:pointer-events-none;
+    @apply inline-flex items-center justify-center gap-2 rounded-md bg-card text-foreground border border-input px-5 py-2.5 text-sm font-medium transition-all duration-150;
+    @apply hover:bg-secondary hover:border-foreground/25 active:bg-muted disabled:opacity-50 disabled:pointer-events-none;
   }
 
   .section-eyebrow {
-    @apply text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground;
+    @apply text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground;
   }
 
   .metric-value {
@@ -292,7 +300,15 @@
   }
 
   .chart-canvas {
-    @apply rounded-lg bg-surface-subtle/70 p-3 border border-border/60;
+    @apply rounded-lg bg-surface-subtle/60 p-3.5 border border-border/75;
+  }
+
+  .light .chart-canvas {
+    background-color: hsl(216 33% 98%);
+  }
+
+  .light .card-elevated {
+    border-color: hsl(214 32% 89%);
   }
 
   .status-badge-positive {

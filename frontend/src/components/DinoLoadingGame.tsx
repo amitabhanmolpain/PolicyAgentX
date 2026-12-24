@@ -1974,16 +1974,16 @@ export default function DinoLoadingGame() {
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums transition-transform ${
                   fever
-                    ? "bg-orange-500/20 border border-orange-400/50 text-orange-300 animate-pulse"
-                    : "bg-emerald-500/15 border border-emerald-500/35 text-emerald-400"
+                    ? "bg-warning-subtle border border-warning/40 text-warning animate-pulse"
+                    : "bg-success-subtle border border-success/35 text-success"
                 }`}
               >
-                {fever && <Flame className="h-3 w-3 fill-orange-400/40" />}
+                {fever && <Flame className="h-3 w-3 fill-warning/30" />}
                 {combo}x {fever ? "FEVER" : "COMBO"}
               </span>
               <span className="block h-[2px] w-full overflow-hidden rounded-full bg-border/70">
                 <span
-                  className={`block h-full transition-all duration-100 ${fever ? "bg-orange-400" : "bg-emerald-400"}`}
+                  className={`block h-full transition-all duration-100 ${fever ? "bg-warning" : "bg-success"}`}
                   style={{ width: `${comboPct}%` }}
                 />
               </span>
@@ -1992,8 +1992,8 @@ export default function DinoLoadingGame() {
         </div>
 
         <div className="flex items-center gap-3.5 text-xs tabular-nums font-mono">
-          <span className="inline-flex items-center gap-1 text-amber-400 font-semibold" title="Energy coins">
-            <Zap className="h-3.5 w-3.5 fill-amber-400/40" />
+          <span className="inline-flex items-center gap-1 text-warning font-semibold" title="Energy coins">
+            <Zap className="h-3.5 w-3.5 fill-warning/30" />
             {coins}
           </span>
           <span className="font-semibold text-success">Score: {score}</span>
@@ -2014,7 +2014,7 @@ export default function DinoLoadingGame() {
         ref={containerRef}
         className={`relative w-full overflow-hidden rounded-lg border bg-[#141926] select-none transition-all duration-300 ${
           fever
-            ? "border-orange-400/70 shadow-[0_0_24px_-6px_rgba(251,146,60,0.45)]"
+            ? "border-warning/60 shadow-[0_0_20px_-6px_hsl(var(--warning)/0.45)]"
             : "border-border shadow-sm"
         }`}
       >
@@ -2088,7 +2088,7 @@ export default function DinoLoadingGame() {
         </span>
         <span className="inline-flex items-center gap-1.5">
           {!gameOver && (
-            <span className={`h-1.5 w-1.5 rounded-full ${airBoostReady ? "bg-amber-400" : "bg-muted-foreground/40"}`} />
+            <span className={`h-1.5 w-1.5 rounded-full ${airBoostReady ? "bg-warning" : "bg-muted-foreground/40"}`} />
           )}
           {gameOver
             ? "Press Space or click Play Again."

@@ -827,7 +827,7 @@ export const SimulatePolicyPage = () => {
       </AnimatePresence>
 
       {/* Sub-header toolbar */}
-      <div className="border-b border-border bg-surface-subtle">
+      <div className="border-b border-border bg-card/90 backdrop-blur-sm">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <h1 className="text-sm font-semibold text-foreground">Policy Simulator</h1>

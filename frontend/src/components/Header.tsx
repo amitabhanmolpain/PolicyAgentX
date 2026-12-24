@@ -15,7 +15,7 @@ const Header = () => {
   const { theme, toggleTheme } = useTheme();
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 h-14 border-b border-border bg-background/90 backdrop-blur-md">
+    <header className="fixed top-0 left-0 right-0 z-50 h-14 border-b border-border bg-card/85 backdrop-blur-md">
       <div className="container mx-auto flex h-full items-center justify-between gap-4 px-4 sm:px-6">
         <Link
           to="/"
@@ -51,7 +51,7 @@ const Header = () => {
                 {isActive && (
                   <motion.div
                     layoutId="activeNav"
-                    className="absolute bottom-0 left-2 right-2 h-[2px] bg-foreground"
+                    className="absolute bottom-0 left-2 right-2 h-[2px] rounded-t-full bg-accent"
                     transition={{ type: "spring", stiffness: 500, damping: 38 }}
                   />
                 )}
