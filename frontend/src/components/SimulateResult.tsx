@@ -24,6 +24,8 @@ import {
 interface Props {
   results: SimulationResult | null;
   loading?: boolean;
+  readySections?: string[];
+  streaming?: boolean;
 }
 
 const DEFAULT_CARDS: FrontendCardsPayload = {
@@ -371,10 +373,18 @@ function ReportCard({
   );
 }
 
-export default function SimulateResult({ results, loading = false }: Props) {
+export default function SimulateResult({
+  results,
+  loading = false,
+  readySections,
+  streaming = false,
+}: Props) {
   const [visibleSections, setVisibleSections] = useState(0);
 
   useEffect(() => {
+    // When caller controls progressive visibility via readySections, skip timers.
+    if (readySections) return;
+
     if (loading || !results) {
       setVisibleSections(0);
       return;
@@ -388,18 +398,25 @@ export default function SimulateResult({ results, loading = false }: Props) {
       timers.push(
         setTimeout(() => {
           setVisibleSections(index);
-        }, index * 80)
+        }, index * 60)
       );
     }
 
     return () => {
       timers.forEach((timer) => clearTimeout(timer));
     };
-  }, [loading, results]);
+  }, [loading, results, readySections]);
 
-  if (loading) {
+  if (loading && (!readySections || readySections.length === 0)) {
     return loadingSkeleton();
   }
+
+  const isSectionVisible = (id: string, fallbackIndex: number): boolean => {
+    if (readySections) {
+      return readySections.includes(id);
+    }
+    return visibleSections >= fallbackIndex;
+  };
 
   const payload = results?.frontend_cards || {
     policy_summary: results?.policy_summary,
@@ -468,7 +485,7 @@ export default function SimulateResult({ results, loading = false }: Props) {
     {
       id: "policy_summary",
       span: "lg:col-span-2",
-      visible: visibleSections >= 1,
+      visible: isSectionVisible("policy_summary", 1),
       node: (
         <ReportCard
           icon={FileText}
@@ -510,7 +527,7 @@ export default function SimulateResult({ results, loading = false }: Props) {
     {
       id: "economic_impact",
       span: "",
-      visible: visibleSections >= 2,
+      visible: isSectionVisible("economic_impact", 2),
       node: (
         <ReportCard
           icon={BarChart3}
@@ -589,7 +606,7 @@ export default function SimulateResult({ results, loading = false }: Props) {
     {
       id: "affected_groups",
       span: "",
-      visible: visibleSections >= 3,
+      visible: isSectionVisible("affected_groups", 3),
       node: (
         <ReportCard
           icon={Users}
@@ -646,7 +663,7 @@ export default function SimulateResult({ results, loading = false }: Props) {
     {
       id: "timeline",
       span: "",
-      visible: visibleSections >= 4,
+      visible: isSectionVisible("timeline", 4),
       node: (
         <ReportCard
           icon={Milestone}
@@ -714,7 +731,7 @@ export default function SimulateResult({ results, loading = false }: Props) {
     {
       id: "protest_risk",
       span: "",
-      visible: visibleSections >= 5,
+      visible: isSectionVisible("protest_risk", 5),
       node: (
         <ReportCard
           icon={ShieldAlert}
@@ -846,7 +863,7 @@ export default function SimulateResult({ results, loading = false }: Props) {
     {
       id: "global_impact",
       span: "lg:col-span-2",
-      visible: visibleSections >= 6,
+      visible: isSectionVisible("global_impact", 6),
       node: (
         <ReportCard
           icon={Globe}
@@ -881,7 +898,7 @@ export default function SimulateResult({ results, loading = false }: Props) {
     {
       id: "improvements",
       span: "lg:col-span-2",
-      visible: visibleSections >= 7,
+      visible: isSectionVisible("improvements", 7),
       node: (
         <ReportCard
           icon={Sparkles}
@@ -930,6 +947,10 @@ export default function SimulateResult({ results, loading = false }: Props) {
     },
   ];
 
+  const pendingCount = readySections
+    ? sections.filter((s) => !readySections.includes(s.id)).length
+    : 0;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
       {sections.map((section) =>
@@ -941,6 +962,14 @@ export default function SimulateResult({ results, loading = false }: Props) {
             {section.node}
           </div>
         ) : null
+      )}
+      {streaming && pendingCount > 0 && (
+        <div className="lg:col-span-2 flex items-center gap-3 rounded-xl border border-dashed border-border bg-surface-subtle px-5 py-4 text-xs text-muted-foreground">
+          <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
+          <span>
+            Streaming remaining report sections ({sections.length - pendingCount}/{sections.length} ready)...
+          </span>
+        </div>
       )}
     </div>
   );

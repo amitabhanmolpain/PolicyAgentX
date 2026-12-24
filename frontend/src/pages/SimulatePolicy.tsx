@@ -5,7 +5,12 @@ import ChatInput, { type AttachedDocument } from "@/components/ChatInput";
 import SimulateResult from "@/components/SimulateResult";
 import DinoLoadingGame from "@/components/DinoLoadingGame";
 import SimulateErrorBoundary from "@/components/SimulateErrorBoundary";
-import { extractPolicyDocument, simulatePolicy, SimulationResult } from "@/lib/api";
+import {
+  extractPolicyDocument,
+  simulatePolicyStream,
+  SimulationResult,
+  type FrontendCardsPayload,
+} from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { RotateCcw, AlertTriangle, X } from "lucide-react";
@@ -112,6 +117,10 @@ export const SimulatePolicyPage = () => {
   const [region, setRegion] = useState("India");
   const [duration, setDuration] = useState(12);
   const [loading, setLoading] = useState(false);
+  const [streamProgress, setStreamProgress] = useState(0);
+  const [streamLabel, setStreamLabel] = useState("");
+  const [streamElapsedSec, setStreamElapsedSec] = useState(0);
+  const [streamReadySections, setStreamReadySections] = useState<string[] | undefined>(undefined);
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [attachedDoc, setAttachedDoc] = useState<(AttachedDocument & { text: string }) | null>(null);
   const [showResults, setShowResults] = useState(false);
@@ -292,6 +301,10 @@ export const SimulatePolicyPage = () => {
     ]);
     setShowResults(false);
     setApiResults(null);
+    setStreamReadySections(undefined);
+    setStreamProgress(0);
+    setStreamLabel("");
+    setStreamElapsedSec(0);
     setAttachedDoc(null);
     setHasControversialPolicy(false);
     setDismissedResultAlert(false);
@@ -354,6 +367,11 @@ export const SimulatePolicyPage = () => {
     setAttachedDoc(null);
     setShowResults(false);
     setDismissedResultAlert(false);
+    setApiResults(null);
+    setStreamReadySections([]);
+    setStreamProgress(5);
+    setStreamLabel("Starting simulation...");
+    setStreamElapsedSec(0);
     setLoading(true);
 
     const userMsg: Message = { id: Date.now().toString(), role: "user", content: displayMessage };
@@ -423,57 +441,147 @@ export const SimulatePolicyPage = () => {
     setDuration(extractedDuration);
 
     try {
-      const result = await simulatePolicy({
-        text: policyPrompt,
+      let partialResult: SimulationResult = {
+        policy_text: policyPrompt,
         region: extractedRegion,
-      });
+        frontend_cards: {},
+      };
+      const readySet = new Set<string>();
 
-      if (!result) {
-        throw new Error("No response received from server");
-      }
+      const finalResult = await simulatePolicyStream(
+        { text: policyPrompt, region: extractedRegion },
+        (event) => {
+          if (typeof event.progress === "number") {
+            setStreamProgress(event.progress);
+          }
+          if (typeof event.elapsed_ms === "number") {
+            setStreamElapsedSec(event.elapsed_ms / 1000);
+          }
 
-      setApiResults(result);
-      if (result?.policy_text) {
-        localStorage.setItem("policyLatestPolicyText", result.policy_text);
-      }
+          if (event.type === "status") {
+            if (event.label) setStreamLabel(event.label);
+            return;
+          }
 
-      const rawResult = result as Record<string, unknown>;
-      const conflictObj = rawResult?.conflict_alert;
-      const backendConflictAlert = Boolean(
-        rawResult?.is_alert ||
-          (conflictObj && typeof conflictObj === "object"
-            ? (conflictObj as { is_alert?: boolean }).is_alert
-            : conflictObj)
+          if (event.type === "rag") {
+            partialResult = {
+              ...partialResult,
+              rag_context: String(event.rag_context || ""),
+              historical_protest_cases: Array.isArray(event.historical_protest_cases)
+                ? (event.historical_protest_cases as string[])
+                : [],
+            };
+            setApiResults({ ...partialResult });
+            return;
+          }
+
+          if (event.type === "risk") {
+            const riskObj = event.risk as Record<string, unknown> | undefined;
+            const isAlertNow = Boolean(event.is_alert);
+            const prCard = event.section_data as FrontendCardsPayload["protest_risk"] | undefined;
+            const mergedCards: FrontendCardsPayload = {
+              ...(partialResult.frontend_cards || {}),
+              ...(prCard ? { protest_risk: prCard } : {}),
+            };
+            partialResult = {
+              ...partialResult,
+              frontend_cards: mergedCards,
+              protest_risk_section: prCard,
+              protest_risk_score: Number(event.protest_risk_score || 0),
+              conflict_alert: isAlertNow,
+              conflict_risk_level: String(event.conflict_risk_level || "low"),
+              conflict_alert_message: String(event.conflict_alert_message || ""),
+              protest_risk: String(event.protest_risk || "LOW"),
+              ...(riskObj ? { risk: riskObj } : {}),
+              is_alert: isAlertNow,
+            } as SimulationResult;
+
+            readySet.add("protest_risk");
+            setStreamReadySections(Array.from(readySet));
+            setApiResults({ ...partialResult });
+            setShowResults(true);
+
+            setHasControversialPolicy(isAlertNow);
+            if (isAlertNow) {
+              setEmergencyAlertActive(true);
+              startEmergencyAlarm();
+              const alertMsg: Message = {
+                id: `conflict-${Date.now()}`,
+                role: "assistant",
+                content: `CONFLICT ALERT: ${String(event.conflict_alert_message || "RAG analysis indicates this policy may create conflict among people.")}`,
+              };
+              setMessages((prev) => prev.filter((m) => !m.id.startsWith("thinking-")).concat([alertMsg]));
+            } else {
+              setEmergencyAlertActive(false);
+              stopEmergencyAlarm();
+            }
+            return;
+          }
+
+          if (event.type === "domain" && event.field) {
+            partialResult = {
+              ...partialResult,
+              [event.field]: String(event.text || ""),
+            };
+            setApiResults({ ...partialResult });
+            setShowResults(true);
+            return;
+          }
+
+          if (event.type === "recommendation") {
+            partialResult = {
+              ...partialResult,
+              explanation: String(event.explanation || ""),
+              recommendation: String(event.recommendation || ""),
+            };
+            setApiResults({ ...partialResult });
+            return;
+          }
+
+          if (event.type === "section" && event.section_key && event.section_data) {
+            const key = event.section_key;
+            partialResult = {
+              ...partialResult,
+              frontend_cards: {
+                ...(partialResult.frontend_cards || {}),
+                [key]: event.section_data,
+              },
+            };
+            readySet.add(key);
+            setStreamReadySections(Array.from(readySet));
+            setApiResults({ ...partialResult });
+            setShowResults(true);
+            return;
+          }
+
+          if (event.type === "complete" && event.result) {
+            partialResult = event.result;
+            setApiResults(event.result);
+            setShowResults(true);
+            setStreamReadySections(undefined);
+            if (event.result.policy_text) {
+              localStorage.setItem("policyLatestPolicyText", event.result.policy_text);
+            }
+          }
+        }
       );
-      setHasControversialPolicy(backendConflictAlert);
-      if (backendConflictAlert) {
-        setEmergencyAlertActive(true);
-        startEmergencyAlarm();
 
-        const alertMsg: Message = {
-          id: `conflict-${Date.now()}`,
-          role: "assistant",
-          content: `CONFLICT ALERT: ${result?.conflict_alert_message || "RAG analysis indicates this policy may create conflict among people."}`,
-        };
-        setMessages((prev) => prev.concat([alertMsg]));
-      } else {
-        setEmergencyAlertActive(false);
-        stopEmergencyAlarm();
+      if (finalResult) {
+        setApiResults(finalResult);
       }
 
       setLoading(false);
+      setStreamProgress(100);
+      setStreamLabel("Analysis complete");
       const aiMsg: Message = {
         id: (Date.now() + 1).toString(),
         role: "assistant",
-        content: `Analysis complete — modeled ${extractedType} impact for ${extractedRegion}. See the structured report below.`,
+        content: `Analysis complete — streamed ${extractedType} impact for ${extractedRegion} section by section.`,
       };
       setMessages((prev) => prev.filter((m) => !m.id.startsWith("thinking-")).concat([aiMsg]));
-
-      setTimeout(() => {
-        setShowResults(true);
-      }, 250);
     } catch (error) {
       setLoading(false);
+      setStreamReadySections(undefined);
 
       let errorMessage = "Failed to simulate policy. Please try again.";
 
@@ -758,6 +866,38 @@ export const SimulatePolicyPage = () => {
           <AnimatePresence>
             {loading && (
               <motion.div
+                key="stream-progress-bar"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18 }}
+                className="card-elevated px-5 py-4 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-4 text-xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-accent animate-pulse" />
+                    <span className="truncate font-medium text-foreground">
+                      {streamLabel || "Streaming policy analysis..."}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0 metric-value text-[11px] text-muted-foreground">
+                    {streamElapsedSec > 0 && <span>{streamElapsedSec.toFixed(1)}s</span>}
+                    <span>{streamProgress}%</span>
+                  </div>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                  <div
+                    className="h-full rounded-full bg-accent transition-all duration-300"
+                    style={{ width: `${Math.max(4, Math.min(100, streamProgress))}%` }}
+                  />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <AnimatePresence>
+            {loading && !showResults && (
+              <motion.div
                 key="dino-loading-game"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -979,7 +1119,11 @@ export const SimulatePolicyPage = () => {
                     </h3>
                   </div>
                   <SimulateErrorBoundary>
-                    <SimulateResult results={apiResults} />
+                    <SimulateResult
+                      results={apiResults}
+                      readySections={streamReadySections}
+                      streaming={loading}
+                    />
                   </SimulateErrorBoundary>
                 </div>
               </motion.div>

@@ -9,6 +9,7 @@ from app.controllers.policy_controllers import (
     handle_delete_policy,
     handle_improve_policy,
 )
+from app.controllers.stream_controller import stream_simulation
 
 policy_bp = Blueprint("policy", __name__)
 
@@ -17,6 +18,12 @@ policy_bp = Blueprint("policy", __name__)
 def simulate():
     result, status = handle_simulation(request.get_json(silent=True) or {})
     return jsonify(result), status
+
+
+@policy_bp.route("/simulate-stream", methods=["POST"])
+def simulate_stream():
+    """Fast SSE streaming simulation that emits each section as it finishes."""
+    return stream_simulation(request.get_json(silent=True) or {})
 
 
 @policy_bp.route("/simulate-advanced", methods=["POST"])
