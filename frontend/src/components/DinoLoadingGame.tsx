@@ -123,11 +123,16 @@ const JUMP_BUFFER_TIME = 0.13;
 const COMBO_DURATION = 4.0;
 const MAGNET_RADIUS = 96;
 
-const BEST_SCORE_STORAGE_KEY = "policyagentx_dino_best_v2";
+const BEST_SCORE_STORAGE_KEY = "policyagentx_dino_best_v3";
+const LEGACY_BEST_SCORE_KEYS = ["policyagentx_dino_best_v2", "policyagentx_dino_best_v1"];
 const MUTE_STORAGE_KEY = "policyagentx_dino_muted_v1";
 
 function loadBestScore(): number {
   try {
+    // Clear previously stored legacy best scores so everyone starts fresh on v3
+    for (const oldKey of LEGACY_BEST_SCORE_KEYS) {
+      window.localStorage.removeItem(oldKey);
+    }
     const raw = window.localStorage.getItem(BEST_SCORE_STORAGE_KEY);
     const parsed = raw ? Number(raw) : 0;
     return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
