@@ -1049,7 +1049,21 @@ export const SimulatePolicyPage = () => {
                           <p className="section-eyebrow">{section.title}</p>
                           <div className="divide-y divide-border/60">
                             {section.items.length === 0 ? (
-                              <p className="text-xs text-muted-foreground py-2">Analyzing...</p>
+                              loading ? (
+                                <div className="space-y-3 py-2" aria-busy="true">
+                                  <div className="space-y-1.5">
+                                    <div className="card-shimmer h-3 w-24 rounded" />
+                                    <div className="card-shimmer h-3.5 w-full rounded" />
+                                  </div>
+                                  <div className="space-y-1.5">
+                                    <div className="card-shimmer h-3 w-28 rounded" />
+                                    <div className="card-shimmer h-3.5 w-5/6 rounded" />
+                                  </div>
+                                  <p className="text-[11px] text-accent font-medium">Loading...</p>
+                                </div>
+                              ) : (
+                                <p className="text-xs text-muted-foreground py-2">Not estimated</p>
+                              )
                             ) : (
                               section.items.map((pair, idx) => (
                                 <div key={idx} className="py-2.5 first:pt-0 last:pb-0">

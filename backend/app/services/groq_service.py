@@ -36,23 +36,35 @@ def generate(prompt: str, temperature: float = 0.7, max_tokens: int = 800) -> Un
             initialize_groq()
         print("✅ Groq client initialized successfully")
 
-        print("📦 Model: qwen/qwen3.8-27b")
+        print("📦 Model: openai/gpt-oss-120b (fallback: openai/gpt-oss-20b)")
         print(f"📤 Sending prompt ({len(prompt)} characters)...")
 
         if _client is None:
             raise RuntimeError("Groq client is not initialized")
-            
-        max_tokens_cap = int(os.getenv("GROQ_MAX_TOKENS_CAP", "900"))
-        effective_max_tokens = min(max_tokens, max_tokens_cap)
 
-        response = _client.chat.completions.create(
-            model="qwen/qwen3.8-27b",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=temperature,
-            max_tokens=effective_max_tokens,
-        )
-        
-        result_text = response.choices[0].message.content or "No response generated"
+        max_tokens_cap = int(os.getenv("GROQ_MAX_TOKENS_CAP_LARGE", "2200"))
+        effective_max_tokens = min(max(max_tokens, 1200), max_tokens_cap)
+
+        result_text = ""
+        last_err = None
+        for model_name in ("openai/gpt-oss-120b", "openai/gpt-oss-20b"):
+            try:
+                response = _client.chat.completions.create(
+                    model=model_name,
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=temperature,
+                    max_tokens=effective_max_tokens,
+                    reasoning_effort="low",
+                )
+                result_text = response.choices[0].message.content or ""
+                if result_text.strip():
+                    break
+            except Exception as model_err:
+                last_err = model_err
+                print(f"⚠️ {model_name} failed ({model_err}); trying fallback...")
+
+        if not result_text.strip():
+            raise last_err or RuntimeError("No response generated")
 
         print(f"✅ Response received ({len(result_text)} characters)")
         print(f"\n📝 RESPONSE PREVIEW:\n{result_text[:200]}{'...' if len(result_text) > 200 else ''}")

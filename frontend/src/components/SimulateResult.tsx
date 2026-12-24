@@ -19,6 +19,7 @@ import {
   UsersRound,
   ArrowUpRight,
   ArrowDownRight,
+  Loader2,
 } from "lucide-react";
 
 interface Props {
@@ -158,13 +159,153 @@ function parseFinancialImpact(estimate: string | undefined): {
   return { type: "NEUTRAL", amount: estimate || "N/A" };
 }
 
+function ShimmerBar({ className = "" }: { className?: string }) {
+  return <div className={`card-shimmer rounded ${className}`} aria-hidden="true" />;
+}
+
+function LoadingReportCard({
+  icon: Icon,
+  title,
+  subtitle,
+  variant = "rows",
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  subtitle?: string;
+  variant?: "summary" | "kpis" | "rows" | "timeline" | "grid" | "options";
+}) {
+  return (
+    <article
+      className="card-elevated flex flex-col overflow-hidden"
+      aria-busy="true"
+      aria-label={`${title} loading`}
+    >
+      <header className="flex items-start justify-between gap-4 px-6 pt-5 pb-4">
+        <div className="flex items-start gap-3 min-w-0">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground">
+            <Icon className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-[15px] font-semibold tracking-tight text-foreground leading-snug">
+              {title}
+            </h3>
+            {subtitle && (
+              <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
+            )}
+          </div>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-accent/30 bg-info-subtle px-2.5 py-0.5 text-[11px] font-medium text-accent">
+          <Loader2 className="h-3 w-3 animate-spin" />
+          Loading...
+        </span>
+      </header>
+
+      <div className="flex-1 px-6 pb-6 border-t border-border/70 pt-4">
+        {variant === "summary" && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.5fr_1fr]">
+            <div className="space-y-2.5">
+              <ShimmerBar className="h-4 w-full" />
+              <ShimmerBar className="h-4 w-11/12" />
+              <ShimmerBar className="h-4 w-3/4" />
+            </div>
+            <div className="space-y-3 border-t border-border/70 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+              <ShimmerBar className="h-7 w-4/5" />
+              <ShimmerBar className="h-7 w-3/4" />
+              <ShimmerBar className="h-7 w-2/3" />
+            </div>
+          </div>
+        )}
+
+        {variant === "kpis" && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <ShimmerBar className="h-14 w-full rounded-lg" />
+              <ShimmerBar className="h-14 w-full rounded-lg" />
+            </div>
+            <div className="space-y-2.5">
+              <ShimmerBar className="h-3.5 w-full" />
+              <ShimmerBar className="h-3.5 w-5/6" />
+              <ShimmerBar className="h-3.5 w-4/5" />
+              <ShimmerBar className="h-3.5 w-3/4" />
+            </div>
+          </div>
+        )}
+
+        {variant === "timeline" && (
+          <div className="space-y-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="flex items-start gap-3">
+                <ShimmerBar className="h-3 w-3 mt-1 rounded-full shrink-0" />
+                <div className="flex-1 space-y-1.5">
+                  <div className="flex justify-between gap-4">
+                    <ShimmerBar className="h-3.5 w-16" />
+                    <ShimmerBar className="h-3.5 w-24" />
+                  </div>
+                  <ShimmerBar className="h-3 w-11/12" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {variant === "grid" && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="space-y-2">
+                <ShimmerBar className="h-3 w-20" />
+                <ShimmerBar className="h-4 w-full" />
+                <ShimmerBar className="h-3.5 w-4/5" />
+              </div>
+            ))}
+          </div>
+        )}
+
+        {variant === "options" && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div key={i} className="space-y-2 border-l-2 border-border pl-4">
+                  <ShimmerBar className="h-3 w-16" />
+                  <ShimmerBar className="h-3.5 w-full" />
+                  <ShimmerBar className="h-3.5 w-4/5" />
+                </div>
+              ))}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 border-t border-border/70 pt-4">
+              <ShimmerBar className="h-10 w-full" />
+              <ShimmerBar className="h-10 w-full" />
+            </div>
+          </div>
+        )}
+
+        {variant === "rows" && (
+          <div className="space-y-3.5">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="space-y-1.5">
+                <div className="flex justify-between gap-4">
+                  <ShimmerBar className="h-4 w-1/3" />
+                  <ShimmerBar className="h-4 w-20 rounded-full" />
+                </div>
+                <ShimmerBar className="h-3 w-5/6" />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}
+
 function loadingSkeleton() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-      <div className="lg:col-span-2 h-40 rounded-xl border border-border bg-card animate-pulse" />
-      {Array.from({ length: 4 }).map((_, idx) => (
-        <div key={idx} className="h-56 rounded-xl border border-border bg-card animate-pulse" />
-      ))}
+      <div className="lg:col-span-2">
+        <LoadingReportCard icon={FileText} title="Policy Summary" subtitle="Executive overview and scope" variant="summary" />
+      </div>
+      <LoadingReportCard icon={BarChart3} title="Economic Impact" subtitle="Macroeconomic & fiscal outlook" variant="kpis" />
+      <LoadingReportCard icon={Users} title="Affected Groups" subtitle="Cohorts winning or bearing cost" variant="rows" />
+      <LoadingReportCard icon={Milestone} title="Horizon & Fiscal Estimate" subtitle="Projected rollout phases" variant="timeline" />
+      <LoadingReportCard icon={ShieldAlert} title="Protest Risk" subtitle="Social friction & precedent scan" variant="kpis" />
     </div>
   );
 }
@@ -365,6 +506,14 @@ export default function SimulateResult({
       id: "policy_summary",
       span: "lg:col-span-2",
       visible: isSectionVisible("policy_summary", 1),
+      skeleton: (
+        <LoadingReportCard
+          icon={FileText}
+          title="Policy Summary"
+          subtitle="Executive overview and scope"
+          variant="summary"
+        />
+      ),
       node: (
         <ReportCard
           icon={FileText}
@@ -407,6 +556,14 @@ export default function SimulateResult({
       id: "economic_impact",
       span: "",
       visible: isSectionVisible("economic_impact", 2),
+      skeleton: (
+        <LoadingReportCard
+          icon={BarChart3}
+          title="Economic Impact"
+          subtitle="Macroeconomic & fiscal outlook"
+          variant="kpis"
+        />
+      ),
       node: (
         <ReportCard
           icon={BarChart3}
@@ -486,6 +643,14 @@ export default function SimulateResult({
       id: "affected_groups",
       span: "",
       visible: isSectionVisible("affected_groups", 3),
+      skeleton: (
+        <LoadingReportCard
+          icon={Users}
+          title="Affected Groups"
+          subtitle="Cohorts winning or bearing cost"
+          variant="rows"
+        />
+      ),
       node: (
         <ReportCard
           icon={Users}
@@ -550,6 +715,14 @@ export default function SimulateResult({
       id: "timeline",
       span: "",
       visible: isSectionVisible("timeline", 4),
+      skeleton: (
+        <LoadingReportCard
+          icon={Milestone}
+          title="Horizon & Fiscal Estimate"
+          subtitle="Projected rollout phases"
+          variant="timeline"
+        />
+      ),
       node: (
         <ReportCard
           icon={Milestone}
@@ -626,6 +799,14 @@ export default function SimulateResult({
       id: "protest_risk",
       span: "",
       visible: isSectionVisible("protest_risk", 5),
+      skeleton: (
+        <LoadingReportCard
+          icon={ShieldAlert}
+          title="Protest Risk"
+          subtitle="Social friction & precedent scan"
+          variant="kpis"
+        />
+      ),
       node: (
         <ReportCard
           icon={ShieldAlert}
@@ -758,6 +939,14 @@ export default function SimulateResult({
       id: "global_impact",
       span: "lg:col-span-2",
       visible: isSectionVisible("global_impact", 6),
+      skeleton: (
+        <LoadingReportCard
+          icon={Globe}
+          title="Global Standing"
+          subtitle="International perception & competitiveness"
+          variant="grid"
+        />
+      ),
       node: (
         <ReportCard
           icon={Globe}
@@ -793,6 +982,14 @@ export default function SimulateResult({
       id: "improvements",
       span: "lg:col-span-2",
       visible: isSectionVisible("improvements", 7),
+      skeleton: (
+        <LoadingReportCard
+          icon={Sparkles}
+          title="Recommended Improvements"
+          subtitle="Actionable revisions to reduce risk and improve outcomes"
+          variant="options"
+        />
+      ),
       node: (
         <ReportCard
           icon={Sparkles}
@@ -847,21 +1044,28 @@ export default function SimulateResult({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-      {sections.map((section) =>
-        section.visible ? (
-          <div
-            key={section.id}
-            className={`${section.span} animate-fade-in-up`}
-          >
-            {section.node}
-          </div>
-        ) : null
-      )}
+      {sections.map((section) => {
+        if (section.visible) {
+          return (
+            <div key={section.id} className={`${section.span} animate-fade-in-up`}>
+              {section.node}
+            </div>
+          );
+        }
+        if (streaming) {
+          return (
+            <div key={`${section.id}-loading`} className={section.span}>
+              {section.skeleton}
+            </div>
+          );
+        }
+        return null;
+      })}
       {streaming && pendingCount > 0 && (
-        <div className="lg:col-span-2 flex items-center gap-3 rounded-xl border border-dashed border-border bg-surface-subtle px-5 py-4 text-xs text-muted-foreground">
-          <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
+        <div className="lg:col-span-2 flex items-center gap-3 rounded-xl border border-dashed border-border bg-surface-subtle px-5 py-3.5 text-xs text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-accent shrink-0" />
           <span>
-            Streaming remaining report sections ({sections.length - pendingCount}/{sections.length} ready)...
+            Loading remaining report cards ({sections.length - pendingCount}/{sections.length} ready)...
           </span>
         </div>
       )}

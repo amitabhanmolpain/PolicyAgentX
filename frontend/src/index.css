@@ -186,6 +186,32 @@
     box-shadow: var(--card-shadow);
   }
 
+  .card-shimmer {
+    position: relative;
+    overflow: hidden;
+    background-color: hsl(var(--secondary) / 0.85);
+  }
+
+  .card-shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      hsl(var(--foreground) / 0.08) 48%,
+      transparent 100%
+    );
+    animation: card-shimmer-sweep 1.35s ease-in-out infinite;
+  }
+
+  @keyframes card-shimmer-sweep {
+    100% {
+      transform: translateX(100%);
+    }
+  }
+
   .panel-subtle {
     @apply bg-surface-subtle border border-border/80 rounded-lg;
   }

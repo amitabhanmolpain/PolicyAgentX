@@ -173,23 +173,22 @@ Return VALID JSON ONLY (no markdown fences):
 }}"""
 
 
-def _build_cards_prompt(policy_text: str, macro_summary: str, risk_verdict: str, web_general: str) -> str:
-    return f"""You are a senior Indian policy analyst writing a rigorous, evidence-based executive report for THIS EXACT policy.
+def _build_cards_part_a_prompt(policy_text: str, macro_summary: str, risk_verdict: str, web_general: str) -> str:
+    return f"""You are a senior Indian policy analyst writing Part 1 of an executive report for THIS EXACT policy.
 
 {INDIA_MACRO_ANCHORS}
 
-POLICY: {policy_text[:2500]}
-MACRO_FINDINGS: {macro_summary[:1000]}
+POLICY: {policy_text[:2400]}
+MACRO_FINDINGS: {macro_summary[:900]}
 PROTEST_ASSESSMENT: {risk_verdict}
 WEB_CONTEXT: {web_general[:500]}
 
 STRICT REALISM RULES:
-- Ground every rupee estimate in India's real budget/sector size. Label costs/losses honestly as "COST ..." or "LOSS ..." and revenues/gains as "GAIN ..." or "REVENUE ...". NEVER pretend Year 5 or Year 10 becomes profit if the policy loses money (e.g., abolishing taxes or permanent unrecovered subsidies stays a COST/LOSS!).
-- Do NOT invent fake numbers like "1500 crores" or "50,000 jobs" blindly — scale proportionally to this policy (a small city parking rule is crores/lakhs; a nationwide tax reform is lakh crores!).
+- Ground every rupee estimate in India's real budget/sector size. Scale proportionally to this policy (a small city rule is lakhs/crores; a nationwide tax reform is lakh crores).
 - Mark groups losing money, protection, or services as "NEGATIVELY IMPACTED" (not BENEFITED).
 - Keep all strings crisp, factual, and specific to this exact policy.
 
-Return VALID JSON ONLY (no markdown fences) with these exact 6 keys:
+Return VALID JSON ONLY with these exact 3 keys:
 {{
   "policy_summary": {{
     "simple_meaning": "<2 clear factual sentences summarizing the exact policy and trade-off>",
@@ -216,7 +215,27 @@ Return VALID JSON ONLY (no markdown fences) with these exact 6 keys:
     "inflation_risk": "Low" | "Medium" | "High",
     "fiscal_deficit_impact": "<specific % of GDP or Rs impact>",
     "confidence_score": <40-92>
-  }},
+  }}
+}}"""
+
+
+def _build_cards_part_b_prompt(policy_text: str, macro_summary: str, risk_verdict: str, web_general: str) -> str:
+    return f"""You are a senior Indian policy analyst writing Part 2 of an executive report for THIS EXACT policy.
+
+{INDIA_MACRO_ANCHORS}
+
+POLICY: {policy_text[:2400]}
+MACRO_FINDINGS: {macro_summary[:900]}
+PROTEST_ASSESSMENT: {risk_verdict}
+WEB_CONTEXT: {web_general[:500]}
+
+STRICT REALISM RULES:
+- Label timeline costs/losses honestly as "COST ..." or "LOSS ..." and revenues/gains as "GAIN ..." or "REVENUE ...". NEVER pretend Year 5 or Year 10 becomes profit if the policy loses money.
+- Scale rupee estimates proportionally to India's real budget/sector size.
+- Keep all strings crisp, factual, and specific to this exact policy.
+
+Return VALID JSON ONLY with these exact 3 keys:
+{{
   "timeline": {{
     "year_1": {{"immediate_effect": "<specific>", "adoption_or_growth": "<realistic %>", "inr_crore_estimate": "<COST|LOSS|GAIN|REVENUE> <amount> crores"}},
     "year_2_3": {{"immediate_effect": "<specific>", "adoption_or_growth": "<realistic %>", "inr_crore_estimate": "<COST|LOSS|GAIN|REVENUE> <amount> crores"}},
@@ -384,8 +403,10 @@ def stream_simulation(data: Dict[str, Any]) -> Response:
                         web_contexts.get("government", ""),
                         risk_verdict_str,
                     ),
+                    model="openai/gpt-oss-120b",
                     temperature=0.2,
-                    max_tokens=700,
+                    max_tokens=1600,
+                    json_mode=True,
                 )
             )
             macro_parsed = _parse_json_object(macro_raw)
@@ -453,16 +474,18 @@ def stream_simulation(data: Dict[str, Any]) -> Response:
                 },
             )
 
-            # Step 4: Grounded 6-section executive report cards (streamed one by one)
-            yield _sse("status", {"step": "cards", "label": "Building policy-specific executive report...", "progress": 78})
+            # Step 4a: First 3 executive report cards (streamed immediately once complete)
+            yield _sse("status", {"step": "cards_a", "label": "Generating summary, economic & group impact cards...", "progress": 76})
             macro_summary = (
                 f"Scores: {json.dumps(domain_scores, ensure_ascii=False)}\n"
                 f"Economic: {econ_str}\nSocial: {soc_str}\nBusiness: {biz_str}\nGovernment: {gov_str}"
             )
-            # Step 4: Grounded 6-section executive report cards via separate 120B bucket (zero OTPM collision!)
-            cards_raw = response_text(
+            neutral_fallback = _default_frontend_sections(policy.text)
+            merged_cards: Dict[str, Any] = {"protest_risk": protest_card}
+
+            part_a_raw = response_text(
                 generate(
-                    _build_cards_prompt(
+                    _build_cards_part_a_prompt(
                         policy.text,
                         macro_summary,
                         risk_verdict_str,
@@ -470,19 +493,16 @@ def stream_simulation(data: Dict[str, Any]) -> Response:
                     ),
                     model="openai/gpt-oss-120b",
                     temperature=0.2,
-                    max_tokens=1600,
+                    max_tokens=2000,
+                    json_mode=True,
                 )
             )
-            parsed_cards = _parse_json_object(cards_raw)
-            if not parsed_cards:
-                warnings.append("Detailed report hit rate limit — showing available sections without invented numbers.")
+            parsed_part_a = _parse_json_object(part_a_raw)
+            if not parsed_part_a:
+                warnings.append("Summary/economic cards hit rate limit or failed parsing — showing unestimated fields.")
 
-            neutral_fallback = _default_frontend_sections(policy.text)
-            merged_cards: Dict[str, Any] = {"protest_risk": protest_card}
-            order = ("policy_summary", "economic_impact", "affected_groups", "timeline", "global_impact", "improvements")
-
-            for idx, key in enumerate(order):
-                sec = parsed_cards.get(key)
+            for idx, key in enumerate(("policy_summary", "economic_impact", "affected_groups")):
+                sec = parsed_part_a.get(key)
                 if isinstance(sec, dict) and sec:
                     merged_cards[key] = sec
                 else:
@@ -493,7 +513,44 @@ def stream_simulation(data: Dict[str, Any]) -> Response:
                     {
                         "section_key": key,
                         "section_data": merged_cards[key],
-                        "progress": 82 + idx * 3,
+                        "progress": 80 + idx * 3,
+                        "elapsed_ms": int((time.time() - t0) * 1000),
+                    },
+                )
+
+            # Step 4b: Remaining 3 executive report cards (separate call — zero truncation!)
+            yield _sse("status", {"step": "cards_b", "label": "Generating timeline, global standing & improvements...", "progress": 89})
+            part_b_raw = response_text(
+                generate(
+                    _build_cards_part_b_prompt(
+                        policy.text,
+                        macro_summary,
+                        risk_verdict_str,
+                        web_contexts.get("general", ""),
+                    ),
+                    model="openai/gpt-oss-120b",
+                    temperature=0.2,
+                    max_tokens=2000,
+                    json_mode=True,
+                )
+            )
+            parsed_part_b = _parse_json_object(part_b_raw)
+            if not parsed_part_b:
+                warnings.append("Timeline/global/improvement cards hit rate limit or failed parsing — showing unestimated fields.")
+
+            for idx, key in enumerate(("timeline", "global_impact", "improvements")):
+                sec = parsed_part_b.get(key)
+                if isinstance(sec, dict) and sec:
+                    merged_cards[key] = sec
+                else:
+                    merged_cards[key] = neutral_fallback.get(key, {})
+                frontend_cards[key] = merged_cards[key]
+                yield _sse(
+                    "section",
+                    {
+                        "section_key": key,
+                        "section_data": merged_cards[key],
+                        "progress": 92 + idx * 2,
                         "elapsed_ms": int((time.time() - t0) * 1000),
                     },
                 )
