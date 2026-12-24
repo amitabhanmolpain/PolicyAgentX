@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { RotateCcw, Volume2, VolumeX, Zap } from "lucide-react";
+import { Flame, RotateCcw, Volume2, VolumeX, Zap } from "lucide-react";
 
 type ObstacleType = "cactus" | "cactus-tall" | "cactus-double" | "ptero";
 
@@ -36,7 +36,8 @@ interface Particle {
   size: number;
   color: string;
   gravity: number;
-  ring?: boolean;
+  kind?: "dot" | "ring" | "spark" | "star";
+  angle?: number;
 }
 
 interface FloatingText {
@@ -50,6 +51,43 @@ interface FloatingText {
   scale: number;
 }
 
+interface Afterimage {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  tilt: number;
+  sx: number;
+  sy: number;
+  alpha: number;
+  tint: string;
+}
+
+interface ShootingStar {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  len: number;
+  life: number;
+  maxLife: number;
+}
+
+interface Ember {
+  x: number;
+  y: number;
+  size: number;
+  speed: number;
+  driftY: number;
+  phase: number;
+  color: string;
+}
+
+interface Scarfpnt {
+  x: number;
+  y: number;
+}
+
 interface Sprites {
   backdrop: HTMLImageElement;
   dino: HTMLImageElement;
@@ -60,7 +98,7 @@ interface Sprites {
 
 const WORLD_WIDTH = 920;
 const WORLD_HEIGHT = 250;
-const GROUND_Y = 208;
+const GROUND_Y = 206;
 
 const DINO_X = 96;
 const DINO_RUN_W = 80;
@@ -70,14 +108,16 @@ const DINO_DUCK_H = 36;
 
 // Snappy platformer-grade physics
 const BASE_SPEED = 330;
-const MAX_SPEED = 640;
-const JUMP_VELOCITY = -585;
-const DOUBLE_JUMP_VELOCITY = -515;
-const GRAVITY_UP = 1520;
-const GRAVITY_DOWN = 2280; // Heavier descent feels tighter and less floaty
-const FAST_FALL_VELOCITY = 980;
-const COYOTE_TIME = 0.11; // seconds
-const JUMP_BUFFER_TIME = 0.13; // seconds
+const MAX_SPEED = 660;
+const JUMP_VELOCITY = -590;
+const DOUBLE_JUMP_VELOCITY = -520;
+const GRAVITY_UP = 1500;
+const GRAVITY_DOWN = 2280;
+const FAST_FALL_VELOCITY = 990;
+const COYOTE_TIME = 0.11;
+const JUMP_BUFFER_TIME = 0.13;
+const COMBO_DURATION = 4.0;
+const MAGNET_RADIUS = 96;
 
 const BEST_SCORE_STORAGE_KEY = "policyagentx_dino_best_v2";
 const MUTE_STORAGE_KEY = "policyagentx_dino_muted_v1";
@@ -114,6 +154,37 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
 }
 
+function createEmbers(): Ember[] {
+  const palette = ["#FDE68A", "#FDBA74", "#5EEAD4", "#FECACA"];
+  return Array.from({ length: 24 }, (_, i) => ({
+    x: Math.random() * WORLD_WIDTH,
+    y: 26 + Math.random() * (GROUND_Y - 34),
+    size: 1.1 + Math.random() * 2.1,
+    speed: 22 + Math.random() * 48,
+    driftY: -6 + Math.random() * 12,
+    phase: Math.random() * Math.PI * 2,
+    color: palette[i % palette.length],
+  }));
+}
+
+function drawFourPointStar(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const rad = i % 2 === 0 ? r : r * 0.34;
+    const px = Math.cos(a) * rad;
+    const py = Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 export default function DinoLoadingGame() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -121,16 +192,17 @@ export default function DinoLoadingGame() {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const spritesRef = useRef<Sprites | null>(null);
 
-  // Core simulation refs (mutated inside rAF, zero React churn)
+  // Core simulation refs (mutated inside rAF — zero React churn)
   const lastTimeRef = useRef(0);
   const elapsedRef = useRef(0);
   const scrollDistRef = useRef(0);
-  const spawnTimerRef = useRef(0.95);
-  const coinTimerRef = useRef(1.4);
+  const spawnTimerRef = useRef(0.9);
+  const coinTimerRef = useRef(1.2);
+  const starTimerRef = useRef(2.4);
   const nextIdRef = useRef(1);
 
-  const dinoYRef = useRef(0); // Height above ground (0 = grounded, positive = up)
-  const dinoVYRef = useRef(0); // Negative = moving up, positive = falling down
+  const dinoYRef = useRef(0);
+  const dinoVYRef = useRef(0);
   const groundedRef = useRef(true);
   const duckingRef = useRef(false);
   const jumpHeldRef = useRef(false);
@@ -140,9 +212,31 @@ export default function DinoLoadingGame() {
   const squashXRef = useRef(1);
   const squashYRef = useRef(1);
   const dustTimerRef = useRef(0);
+  const ghostTimerRef = useRef(0);
   const boostFlashRef = useRef(0);
+  const boostRechargeFlashRef = useRef(0);
   const fastFallingRef = useRef(false);
 
+  // Crash tumble physics
+  const crashSpinRef = useRef(0);
+  const crashYRef = useRef(0);
+  const crashVYRef = useRef(0);
+
+  // Dynamic flowing scarf ribbon behind Dino's neck
+  const scarfRef = useRef<Scarfpnt[]>(
+    Array.from({ length: 7 }, (_, i) => ({ x: DINO_X + 42 - i * 8, y: GROUND_Y - 36 })),
+  );
+
+  // Ambient & VFX pools
+  const obstaclesRef = useRef<Obstacle[]>([]);
+  const coinItemsRef = useRef<Coin[]>([]);
+  const particlesRef = useRef<Particle[]>([]);
+  const floatsRef = useRef<FloatingText[]>([]);
+  const ghostsRef = useRef<Afterimage[]>([]);
+  const starsRef = useRef<ShootingStar[]>([]);
+  const embersRef = useRef<Ember[]>(createEmbers());
+
+  // Score & combo
   const scoreRef = useRef(0);
   const bestScoreRef = useRef(loadBestScore());
   const coinsRef = useRef(0);
@@ -152,27 +246,29 @@ export default function DinoLoadingGame() {
   const milestoneRef = useRef(0);
   const beatBestRef = useRef(false);
 
-  const obstaclesRef = useRef<Obstacle[]>([]);
-  const coinItemsRef = useRef<Coin[]>([]);
-  const particlesRef = useRef<Particle[]>([]);
-  const floatsRef = useRef<FloatingText[]>([]);
-
+  // Screen juice
   const shakeRef = useRef(0);
   const hitstopRef = useRef(0);
+  const flashAlphaRef = useRef(0);
+  const flashColorRef = useRef("#FFFFFF");
+  const milestoneWaveRef = useRef(0);
   const gameOverRef = useRef(false);
   const mutedRef = useRef(loadMuted());
   const hudSyncTimerRef = useRef(0);
 
-  // Reactive HUD state (synced conservatively, never every frame)
+  // Reactive HUD state
   const [score, setScore] = useState(0);
   const [bestScore, setBestScore] = useState(() => loadBestScore());
   const [coins, setCoins] = useState(0);
   const [combo, setCombo] = useState(1);
+  const [comboPct, setComboPct] = useState(0);
   const [maxCombo, setMaxCombo] = useState(1);
   const [airBoostReady, setAirBoostReady] = useState(true);
   const [gameOver, setGameOver] = useState(false);
   const [newBest, setNewBest] = useState(false);
   const [muted, setMuted] = useState(() => loadMuted());
+
+  const fever = combo >= 3 && !gameOver;
 
   const getAudioCtx = (): AudioContext | null => {
     if (mutedRef.current) return null;
@@ -199,22 +295,18 @@ export default function DinoLoadingGame() {
   ) => {
     const ctx = getAudioCtx();
     if (!ctx) return;
-
     const start = ctx.currentTime + delaySec;
     const dur = durationMs / 1000;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
-
     osc.type = type;
     osc.frequency.setValueAtTime(freq, start);
     if (glideTo) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, glideTo), start + dur);
     }
-
     g.gain.setValueAtTime(0.0001, start);
     g.gain.exponentialRampToValueAtTime(gain, start + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-
     osc.connect(g);
     g.connect(ctx.destination);
     osc.start(start);
@@ -230,21 +322,17 @@ export default function DinoLoadingGame() {
       playTone(520, 130, "sawtooth", 0.018, 1080);
       playTone(880, 95, "triangle", 0.022, 1360, 0.025);
     },
-    slam: () => {
-      playTone(170, 95, "triangle", 0.04, 65);
-    },
+    slam: () => playTone(165, 110, "triangle", 0.045, 56),
     coin: (comboLevel: number) => {
       const pitch = 680 + Math.min(comboLevel - 1, 5) * 95;
       playTone(pitch, 75, "sine", 0.024, pitch * 1.25);
       playTone(pitch * 1.5, 90, "triangle", 0.018, pitch * 1.75, 0.045);
     },
-    nearMiss: () => {
-      playTone(760, 70, "triangle", 0.02, 1140);
-    },
+    nearMiss: () => playTone(760, 70, "triangle", 0.022, 1180),
     milestone: () => {
       playTone(587, 80, "triangle", 0.022, 740, 0);
       playTone(740, 80, "triangle", 0.022, 880, 0.07);
-      playTone(1046, 140, "triangle", 0.024, 1175, 0.14);
+      playTone(1046, 150, "triangle", 0.026, 1245, 0.14);
     },
     hit: () => {
       playTone(210, 170, "sawtooth", 0.042, 72);
@@ -264,11 +352,12 @@ export default function DinoLoadingGame() {
     gravity = 520,
     spreadAngle = Math.PI * 2,
     baseAngle = 0,
+    kind: "dot" | "spark" | "star" = "dot",
   ) => {
     for (let i = 0; i < count; i++) {
       const angle = baseAngle + (Math.random() - 0.5) * spreadAngle;
       const spd = speedMin + Math.random() * (speedMax - speedMin);
-      const maxLife = 0.28 + Math.random() * 0.32;
+      const maxLife = 0.28 + Math.random() * 0.34;
       particlesRef.current.push({
         x,
         y,
@@ -279,21 +368,43 @@ export default function DinoLoadingGame() {
         size: sizeMin + Math.random() * (sizeMax - sizeMin),
         color,
         gravity,
+        kind,
+        angle: Math.random() * Math.PI * 2,
       });
     }
+  };
+
+  const spawnRing = (x: number, y: number, size: number, color: string, duration = 0.38) => {
+    particlesRef.current.push({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      life: duration,
+      maxLife: duration,
+      size,
+      color,
+      gravity: 0,
+      kind: "ring",
+    });
   };
 
   const spawnFloat = (x: number, y: number, text: string, color: string, scale = 1) => {
     floatsRef.current.push({
       x,
       y,
-      vy: -56,
+      vy: -60,
       text,
       color,
-      life: 0.85,
-      maxLife: 0.85,
+      life: 0.9,
+      maxLife: 0.9,
       scale,
     });
+  };
+
+  const triggerFlash = (color: string, alpha: number) => {
+    flashColorRef.current = color;
+    flashAlphaRef.current = Math.max(flashAlphaRef.current, alpha);
   };
 
   const syncHud = () => {
@@ -301,6 +412,7 @@ export default function DinoLoadingGame() {
     setBestScore(bestScoreRef.current);
     setCoins(coinsRef.current);
     setCombo(comboRef.current);
+    setComboPct(comboRef.current > 1 ? Math.max(0, Math.min(100, (comboTimerRef.current / COMBO_DURATION) * 100)) : 0);
     setMaxCombo(maxComboRef.current);
     setAirBoostReady(airBoostsRef.current > 0);
   };
@@ -310,9 +422,10 @@ export default function DinoLoadingGame() {
     coinItemsRef.current = [];
     particlesRef.current = [];
     floatsRef.current = [];
+    ghostsRef.current = [];
 
     spawnTimerRef.current = 0.8;
-    coinTimerRef.current = 0.6;
+    coinTimerRef.current = 0.55;
     scoreRef.current = 0;
     coinsRef.current = 0;
     comboRef.current = 1;
@@ -332,9 +445,21 @@ export default function DinoLoadingGame() {
     squashXRef.current = 1;
     squashYRef.current = 1;
     boostFlashRef.current = 0;
+    boostRechargeFlashRef.current = 0;
+
+    crashSpinRef.current = 0;
+    crashYRef.current = 0;
+    crashVYRef.current = 0;
+
+    scarfRef.current = Array.from({ length: 7 }, (_, i) => ({
+      x: DINO_X + 42 - i * 8,
+      y: GROUND_Y - 36,
+    }));
 
     shakeRef.current = 0;
     hitstopRef.current = 0;
+    flashAlphaRef.current = 0;
+    milestoneWaveRef.current = 0;
     gameOverRef.current = false;
 
     setGameOver(false);
@@ -348,9 +473,10 @@ export default function DinoLoadingGame() {
     coyoteTimerRef.current = 0;
     jumpBufferTimerRef.current = 0;
     fastFallingRef.current = false;
-    squashXRef.current = 0.8;
-    squashYRef.current = 1.24;
-    spawnBurst(DINO_X + 36, GROUND_Y - 2, 8, "#E2E8F0", 40, 145, 2.2, 4.4, 240, Math.PI * 0.9, -Math.PI / 2);
+    squashXRef.current = 0.78;
+    squashYRef.current = 1.26;
+    spawnRing(DINO_X + 38, GROUND_Y - 1, 10, "rgba(253, 230, 138, 0.75)", 0.3);
+    spawnBurst(DINO_X + 36, GROUND_Y - 2, 10, "#E2E8F0", 45, 165, 2.2, 4.4, 240, Math.PI * 0.9, -Math.PI / 2);
     sfx.jump();
   };
 
@@ -359,66 +485,41 @@ export default function DinoLoadingGame() {
     airBoostsRef.current = 0;
     fastFallingRef.current = false;
     boostFlashRef.current = 1;
-    squashXRef.current = 0.78;
-    squashYRef.current = 1.28;
-    particlesRef.current.push({
-      x: DINO_X + 34,
-      y: GROUND_Y - dinoYRef.current - 6,
-      vx: 0,
-      vy: 0,
-      life: 0.34,
-      maxLife: 0.34,
-      size: 16,
-      color: "#FBBF24",
-      gravity: 0,
-      ring: true,
-    });
-    spawnBurst(
-      DINO_X + 32,
-      GROUND_Y - dinoYRef.current - 4,
-      14,
-      "#FBBF24",
-      70,
-      200,
-      2.5,
-      5,
-      220,
-      Math.PI * 1.1,
-      Math.PI / 2,
-    );
+    squashXRef.current = 0.74;
+    squashYRef.current = 1.32;
+    shakeRef.current = Math.max(shakeRef.current, 2.6);
+    triggerFlash("#FBBF24", 0.14);
+    const by = GROUND_Y - dinoYRef.current - 6;
+    spawnRing(DINO_X + 36, by, 14, "#FBBF24", 0.36);
+    spawnRing(DINO_X + 36, by, 8, "#38BDF8", 0.28);
+    spawnBurst(DINO_X + 34, by, 14, "#FBBF24", 75, 220, 2.6, 5.4, 210, Math.PI * 1.15, Math.PI / 2, "spark");
+    spawnBurst(DINO_X + 34, by, 6, "#FEF08A", 50, 150, 4, 6.5, 120, Math.PI * 2, 0, "star");
     sfx.boost();
     setAirBoostReady(false);
   };
 
   const triggerJumpInput = () => {
     getAudioCtx();
-
     if (gameOverRef.current) {
       resetGame();
       sfx.milestone();
       return;
     }
-
     jumpHeldRef.current = true;
     duckingRef.current = false;
-
     if (groundedRef.current || coyoteTimerRef.current > 0) {
       executeGroundJump();
       return;
     }
-
     if (airBoostsRef.current > 0) {
       executeAirBoost();
       return;
     }
-
-    // Store jump input so pressing slightly before landing still jumps immediately
     jumpBufferTimerRef.current = JUMP_BUFFER_TIME;
   };
 
   const releaseJumpInput = () => {
     jumpHeldRef.current = false;
-    // Variable jump height: releasing early gives a crisp short hop
     if (!groundedRef.current && dinoVYRef.current < -160) {
       dinoVYRef.current *= 0.52;
     }
@@ -443,7 +544,6 @@ export default function DinoLoadingGame() {
       img.src = src;
       return img;
     };
-
     spritesRef.current = {
       backdrop: makeImg("/dino/backdrop.jpg"),
       dino: makeImg("/dino/dino-run.png"),
@@ -453,16 +553,13 @@ export default function DinoLoadingGame() {
     };
   }, []);
 
-  // Keyboard controls (safe against focused inputs)
+  // Keyboard controls
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isEditableTarget(e.target)) return;
-
       if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
         e.preventDefault();
-        if (!e.repeat) {
-          triggerJumpInput();
-        }
+        if (!e.repeat) triggerJumpInput();
       } else if (e.code === "ArrowDown" || e.code === "KeyS") {
         e.preventDefault();
         if (gameOverRef.current) return;
@@ -470,12 +567,12 @@ export default function DinoLoadingGame() {
         if (!groundedRef.current && !fastFallingRef.current) {
           fastFallingRef.current = true;
           dinoVYRef.current = Math.max(dinoVYRef.current, FAST_FALL_VELOCITY);
-          squashXRef.current = 0.82;
-          squashYRef.current = 1.24;
+          squashXRef.current = 0.78;
+          squashYRef.current = 1.28;
+          spawnBurst(DINO_X + 38, GROUND_Y - dinoYRef.current - 28, 8, "#38BDF8", 40, 140, 2, 4, -80, Math.PI, -Math.PI / 2, "spark");
         }
       }
     };
-
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
         releaseJumpInput();
@@ -483,7 +580,6 @@ export default function DinoLoadingGame() {
         duckingRef.current = false;
       }
     };
-
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     return () => {
@@ -493,12 +589,11 @@ export default function DinoLoadingGame() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Main game loop + HiDPI responsive canvas
+  // Main animation & physics loop
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
-
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
@@ -506,25 +601,22 @@ export default function DinoLoadingGame() {
       const rect = container.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cssW = Math.max(320, Math.floor(rect.width));
-      const cssH = Math.max(180, Math.floor(cssW * (WORLD_HEIGHT / WORLD_WIDTH)));
-      const cappedH = Math.min(268, Math.max(200, cssH));
-
+      const cssH = Math.max(190, Math.floor(cssW * (WORLD_HEIGHT / WORLD_WIDTH)));
+      const cappedH = Math.min(272, Math.max(204, cssH));
       canvas.style.width = `${cssW}px`;
       canvas.style.height = `${cappedH}px`;
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cappedH * dpr);
     };
-
     resizeCanvas();
     const ro = new ResizeObserver(resizeCanvas);
     ro.observe(container);
 
     const getDinoBox = () => {
-      const duck = duckingRef.current && groundedRef.current;
+      const duck = duckingRef.current && groundedRef.current && !gameOverRef.current;
       const w = duck ? DINO_DUCK_W : DINO_RUN_W;
       const h = duck ? DINO_DUCK_H : DINO_RUN_H;
-      const top = GROUND_Y - h - dinoYRef.current;
-      // Forgiving hitbox inset so clipping a spike tip doesn't feel cheap
+      const top = GROUND_Y - h - dinoYRef.current - crashYRef.current;
       return {
         drawX: DINO_X,
         drawY: top,
@@ -541,7 +633,7 @@ export default function DinoLoadingGame() {
       if (pattern === "arc") {
         for (let i = 0; i < 4; i++) {
           const t = i / 3;
-          const arcY = GROUND_Y - 58 - Math.sin(t * Math.PI) * 72;
+          const arcY = GROUND_Y - 58 - Math.sin(t * Math.PI) * 74;
           coinItemsRef.current.push({
             id: nextIdRef.current++,
             x: startX + i * 38,
@@ -591,24 +683,20 @@ export default function DinoLoadingGame() {
 
     const spawnObstacle = (runSpeed: number) => {
       const s = scoreRef.current;
-      const pteroChance = s < 40 ? 0.16 : Math.min(0.42, 0.26 + s / 2200);
+      const pteroChance = s < 35 ? 0.18 : Math.min(0.44, 0.28 + s / 2100);
       const roll = Math.random();
 
       if (roll < pteroChance) {
-        // 3 clear flight bands: low (jump), mid (duck under or high jump!), high (safe low / jump coin risk)
         const bandRoll = Math.random();
         const height = 42;
         const width = 64;
-        let baseY = GROUND_Y - 76; // Mid band — great for ducking!
-        if (bandRoll < 0.35) {
-          baseY = GROUND_Y - 46; // Ground skimmer — jump over
-        } else if (bandRoll > 0.72) {
-          baseY = GROUND_Y - 118; // High flyer — jump carefully or sprint under
-        }
+        let baseY = GROUND_Y - 78;
+        if (bandRoll < 0.34) baseY = GROUND_Y - 46;
+        else if (bandRoll > 0.72) baseY = GROUND_Y - 118;
         obstaclesRef.current.push({
           id: nextIdRef.current++,
           type: "ptero",
-          x: WORLD_WIDTH + 30,
+          x: WORLD_WIDTH + 170, // Extra runway for animated edge warning indicator!
           y: baseY,
           baseY,
           width,
@@ -618,10 +706,9 @@ export default function DinoLoadingGame() {
           nearMissed: false,
         });
         if (bandRoll < 0.72 && Math.random() < 0.55) {
-          spawnCoins("low", WORLD_WIDTH + 20);
+          spawnCoins("low", WORLD_WIDTH + 130);
         }
-      } else if (s > 110 && roll > 0.82) {
-        // Twin crystal cluster — rewards full jump or double-jump
+      } else if (s > 95 && roll > 0.8) {
         const h1 = 44 + Math.random() * 12;
         const w1 = 42;
         obstaclesRef.current.push({
@@ -648,10 +735,8 @@ export default function DinoLoadingGame() {
           scored: false,
           nearMissed: false,
         });
-        if (Math.random() < 0.65) {
-          spawnCoins("arc", WORLD_WIDTH + 10);
-        }
-      } else if (roll > 0.6) {
+        if (Math.random() < 0.68) spawnCoins("arc", WORLD_WIDTH + 8);
+      } else if (roll > 0.58) {
         const h = 54 + Math.random() * 8;
         const w = 48;
         obstaclesRef.current.push({
@@ -666,9 +751,7 @@ export default function DinoLoadingGame() {
           scored: false,
           nearMissed: false,
         });
-        if (Math.random() < 0.5) {
-          spawnCoins("arc", WORLD_WIDTH + 0);
-        }
+        if (Math.random() < 0.52) spawnCoins("arc", WORLD_WIDTH);
       } else {
         const h = 40 + Math.random() * 10;
         const w = 40 + Math.random() * 8;
@@ -686,11 +769,9 @@ export default function DinoLoadingGame() {
         });
       }
 
-      // Dynamic fair spacing scaled by current speed
       const minGapPx = 285 + Math.min(180, (runSpeed - BASE_SPEED) * 0.55);
-      const maxGapPx = 460 + Math.min(200, (runSpeed - BASE_SPEED) * 0.45);
-      const gapPx = minGapPx + Math.random() * (maxGapPx - minGapPx);
-      spawnTimerRef.current = gapPx / runSpeed;
+      const maxGapPx = 455 + Math.min(190, (runSpeed - BASE_SPEED) * 0.42);
+      spawnTimerRef.current = (minGapPx + Math.random() * (maxGapPx - minGapPx)) / runSpeed;
     };
 
     const drawParallaxRidge = (
@@ -705,11 +786,9 @@ export default function DinoLoadingGame() {
       ctx.moveTo(0, WORLD_HEIGHT);
       const shift = offset % (step * 4);
       for (let x = -step; x <= WORLD_WIDTH + step * 2; x += step) {
-        const wx = x + shift;
-        const idx = Math.floor(wx / step);
-        const h1 = Math.sin(idx * 1.37) * amp * 0.58 + Math.cos(idx * 0.73) * amp * 0.42;
-        const py = baseY + h1;
-        ctx.lineTo(x - (shift % step), py);
+        const idx = Math.floor((x + shift) / step);
+        const h = Math.sin(idx * 1.37) * amp * 0.58 + Math.cos(idx * 0.73) * amp * 0.42;
+        ctx.lineTo(x - (shift % step), baseY + h);
       }
       ctx.lineTo(WORLD_WIDTH + step, WORLD_HEIGHT);
       ctx.closePath();
@@ -721,19 +800,86 @@ export default function DinoLoadingGame() {
         ctx.lineWidth = 1.25;
         ctx.beginPath();
         for (let x = -step; x <= WORLD_WIDTH + step * 2; x += step) {
-          const wx = x + shift;
-          const idx = Math.floor(wx / step);
-          const h1 = Math.sin(idx * 1.37) * amp * 0.58 + Math.cos(idx * 0.73) * amp * 0.42;
-          const py = baseY + h1;
-          if (x === -step) ctx.moveTo(x - (shift % step), py);
-          else ctx.lineTo(x - (shift % step), py);
+          const idx = Math.floor((x + shift) / step);
+          const h = Math.sin(idx * 1.37) * amp * 0.58 + Math.cos(idx * 0.73) * amp * 0.42;
+          if (x === -step) ctx.moveTo(x - (shift % step), baseY + h);
+          else ctx.lineTo(x - (shift % step), baseY + h);
         }
         ctx.stroke();
       }
     };
 
+    const drawAurora = (t: number, alpha: number) => {
+      if (alpha <= 0.01) return;
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      for (let band = 0; band < 2; band++) {
+        const grad = ctx.createLinearGradient(0, 0, WORLD_WIDTH, 90);
+        if (band === 0) {
+          grad.addColorStop(0, `rgba(45, 212, 191, 0)`);
+          grad.addColorStop(0.35, `rgba(45, 212, 191, ${(alpha * 0.28).toFixed(3)})`);
+          grad.addColorStop(0.65, `rgba(129, 140, 248, ${(alpha * 0.22).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(168, 85, 247, 0)`);
+        } else {
+          grad.addColorStop(0, `rgba(244, 114, 182, 0)`);
+          grad.addColorStop(0.45, `rgba(251, 191, 36, ${(alpha * 0.16).toFixed(3)})`);
+          grad.addColorStop(0.8, `rgba(45, 212, 191, ${(alpha * 0.22).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(45, 212, 191, 0)`);
+        }
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        const baseH = 26 + band * 24;
+        ctx.moveTo(0, baseH);
+        for (let x = 0; x <= WORLD_WIDTH; x += 40) {
+          const wave = Math.sin(x * 0.008 + t * (0.9 + band * 0.35) + band * 2) * 14;
+          ctx.lineTo(x, baseH + wave);
+        }
+        for (let x = WORLD_WIDTH; x >= 0; x -= 40) {
+          const wave = Math.sin(x * 0.008 + t * (0.9 + band * 0.35) + band * 2) * 14;
+          ctx.lineTo(x, baseH + wave + 28 + Math.sin(x * 0.015 + t) * 8);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
+    const drawScarf = (isFever: boolean) => {
+      const pts = scarfRef.current;
+      if (pts.length < 2) return;
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      // Subtle glow trail
+      ctx.strokeStyle = isFever ? "rgba(249, 115, 22, 0.45)" : "rgba(251, 191, 36, 0.28)";
+      ctx.lineWidth = isFever ? 10 : 7;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.stroke();
+
+      // Crisp inner amber ribbon
+      const grad = ctx.createLinearGradient(pts[0].x, pts[0].y, pts[pts.length - 1].x, pts[pts.length - 1].y);
+      grad.addColorStop(0, isFever ? "#FB923C" : "#F59E0B");
+      grad.addColorStop(0.55, isFever ? "#FDE047" : "#FBBF24");
+      grad.addColorStop(1, isFever ? "rgba(244, 63, 94, 0)" : "rgba(251, 191, 36, 0)");
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
     const drawScene = (runSpeed: number) => {
       const sprites = spritesRef.current;
+      const t = elapsedRef.current;
+      const isFever = comboRef.current >= 3 && !gameOverRef.current;
       const cw = canvas.width;
       const ch = canvas.height;
       const scaleX = cw / WORLD_WIDTH;
@@ -742,24 +888,19 @@ export default function DinoLoadingGame() {
       ctx.save();
       ctx.scale(scaleX, scaleY);
 
-      // Camera shake offset
       if (shakeRef.current > 0.2) {
         const sx = (Math.random() - 0.5) * shakeRef.current * 2;
         const sy = (Math.random() - 0.5) * shakeRef.current * 1.5;
         ctx.translate(sx, sy);
       }
 
-      // 1. Nano Banana twilight dusk panorama (horizon mesas + sunset + city domes)
+      // 1. Nano Banana twilight dusk backdrop framed cleanly to mesas + sunset
       if (sprites?.backdrop.complete && sprites.backdrop.naturalWidth > 0) {
         const img = sprites.backdrop;
-        const iw = img.naturalWidth;
-        const ih = img.naturalHeight;
-        // Frame the sunset glow, both city-dome skylines, mesas, and teal hills flush to the track
-        const sy = Math.floor(ih * 0.40);
-        const sh = Math.floor(ih * 0.525);
-        ctx.drawImage(img, 0, sy, iw, sh, 0, 0, WORLD_WIDTH, GROUND_Y);
+        const sy = Math.floor(img.naturalHeight * 0.4);
+        const sh = Math.floor(img.naturalHeight * 0.525);
+        ctx.drawImage(img, 0, sy, img.naturalWidth, sh, 0, 0, WORLD_WIDTH, GROUND_Y);
 
-        // Soft upper twilight vignette to blend the sky seamlessly at the top edge
         const topSky = ctx.createLinearGradient(0, 0, 0, 82);
         topSky.addColorStop(0, "rgba(28, 33, 56, 0.72)");
         topSky.addColorStop(1, "rgba(28, 33, 56, 0)");
@@ -774,56 +915,112 @@ export default function DinoLoadingGame() {
         ctx.fillRect(0, 0, WORLD_WIDTH, GROUND_Y);
       }
 
-      // Crisp pale cream crescent moon (matching Nano Banana sky palette, seamless bezier cutout)
+      // Dynamic score-driven sky mood tint (sunset surge -> aurora night -> overdrive eclipse)
+      const s = scoreRef.current;
+      if (s > 120) {
+        const sunsetAlpha = Math.min(0.28, (s - 120) / 360) * Math.max(0, 1 - Math.max(0, s - 320) / 140);
+        if (sunsetAlpha > 0.01) {
+          const sunGlow = ctx.createLinearGradient(0, 60, 0, GROUND_Y);
+          sunGlow.addColorStop(0, "rgba(249, 115, 22, 0)");
+          sunGlow.addColorStop(1, `rgba(249, 115, 22, ${sunsetAlpha.toFixed(3)})`);
+          ctx.fillStyle = sunGlow;
+          ctx.fillRect(0, 60, WORLD_WIDTH, GROUND_Y - 60);
+        }
+      }
+      if (s > 260) {
+        const auroraAlpha = Math.min(1, (s - 260) / 120);
+        drawAurora(t, auroraAlpha);
+      }
+
+      // Pulsing crescent moon + subtle breathing halo
       ctx.save();
       const moonX = 114;
       const moonY = 44;
-      const moonGlow = ctx.createRadialGradient(moonX, moonY, 6, moonX, moonY, 44);
-      moonGlow.addColorStop(0, "rgba(255, 244, 214, 0.28)");
+      const moonPulse = 44 + Math.sin(t * 1.4) * 5 + (isFever ? 10 : 0);
+      const moonGlow = ctx.createRadialGradient(moonX, moonY, 6, moonX, moonY, moonPulse);
+      moonGlow.addColorStop(0, isFever ? "rgba(253, 186, 116, 0.36)" : "rgba(255, 244, 214, 0.28)");
       moonGlow.addColorStop(1, "rgba(255, 244, 214, 0)");
       ctx.fillStyle = moonGlow;
       ctx.beginPath();
-      ctx.arc(moonX, moonY, 44, 0, Math.PI * 2);
+      ctx.arc(moonX, moonY, moonPulse, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = "#FEF3C7";
       ctx.beginPath();
       ctx.arc(moonX, moonY, 16, 0.45 * Math.PI, 1.85 * Math.PI, false);
-      ctx.quadraticCurveTo(moonX - 1, moonY + 2, moonX + Math.cos(0.45 * Math.PI) * 16, moonY + Math.sin(0.45 * Math.PI) * 16);
+      ctx.quadraticCurveTo(
+        moonX - 1,
+        moonY + 2,
+        moonX + Math.cos(0.45 * Math.PI) * 16,
+        moonY + Math.sin(0.45 * Math.PI) * 16,
+      );
       ctx.closePath();
       ctx.fill();
       ctx.restore();
 
-      // Subtle atmospheric twilight shimmer + stars twinkling
-      const t = elapsedRef.current;
-      for (let i = 0; i < 16; i++) {
+      // Twinkling stars
+      for (let i = 0; i < 18; i++) {
         const px = (i * 71 + 43) % WORLD_WIDTH;
-        const py = 12 + ((i * 29) % 72);
-        const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.2 + i * 1.9));
+        const py = 12 + ((i * 29) % 76);
+        const twinkle = 0.22 + 0.65 * (0.5 + 0.5 * Math.sin(t * (2.0 + (i % 3) * 0.6) + i * 1.9));
         ctx.fillStyle = `rgba(255, 245, 224, ${twinkle.toFixed(2)})`;
         ctx.fillRect(px, py, i % 3 === 0 ? 2 : 1.3, i % 3 === 0 ? 2 : 1.3);
       }
 
-      // 2. Parallax scrolling ridges (real sense of velocity!)
-      drawParallaxRidge(scrollDistRef.current * 0.14, GROUND_Y - 34, 15, 76, "rgba(37, 45, 68, 0.65)");
+      // Shooting stars streaking diagonally across the dusk sky
+      for (const st of starsRef.current) {
+        const a = Math.max(0, st.life / st.maxLife);
+        const tailX = st.x - (st.vx / Math.hypot(st.vx, st.vy)) * st.len;
+        const tailY = st.y - (st.vy / Math.hypot(st.vx, st.vy)) * st.len;
+        const g = ctx.createLinearGradient(st.x, st.y, tailX, tailY);
+        g.addColorStop(0, `rgba(255, 251, 235, ${a.toFixed(2)})`);
+        g.addColorStop(0.35, `rgba(186, 230, 253, ${(a * 0.6).toFixed(2)})`);
+        g.addColorStop(1, "rgba(186, 230, 253, 0)");
+        ctx.strokeStyle = g;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(st.x, st.y);
+        ctx.lineTo(tailX, tailY);
+        ctx.stroke();
+        ctx.fillStyle = `rgba(255, 255, 255, ${a.toFixed(2)})`;
+        drawFourPointStar(ctx, st.x, st.y, 4 * a + 1.5, t * 4);
+      }
+
+      // 2. Parallax ridges
+      drawParallaxRidge(scrollDistRef.current * 0.14, GROUND_Y - 34, 15, 76, "rgba(37, 45, 68, 0.62)");
       drawParallaxRidge(
         scrollDistRef.current * 0.34,
         GROUND_Y - 16,
         9,
         58,
         "#1f293d",
-        "rgba(244, 162, 97, 0.22)",
+        isFever ? "rgba(251, 146, 60, 0.45)" : "rgba(244, 162, 97, 0.22)",
       );
 
-      // 3. Speed lines when running fast
-      const speedNorm = Math.max(0, Math.min(1, (runSpeed - 420) / (MAX_SPEED - 420)));
-      if (speedNorm > 0.05 && !gameOverRef.current) {
+      // Ambient glowing canyon embers / fireflies drifting past
+      for (const em of embersRef.current) {
+        const glowA = 0.25 + 0.45 * (0.5 + 0.5 * Math.sin(t * 3.4 + em.phase));
+        ctx.fillStyle = em.color;
+        ctx.globalAlpha = glowA;
+        ctx.beginPath();
+        ctx.arc(em.x, em.y, em.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // Speed lines (intensify with speed & fever combo)
+      const speedNorm = Math.max(0, Math.min(1, (runSpeed - 400) / (MAX_SPEED - 400)));
+      const lineStrength = Math.max(speedNorm, isFever ? 0.55 : 0);
+      if (lineStrength > 0.05 && !gameOverRef.current) {
         ctx.save();
-        ctx.strokeStyle = `rgba(255, 232, 195, ${(0.08 + speedNorm * 0.18).toFixed(2)})`;
-        ctx.lineWidth = 1.4;
-        for (let i = 0; i < 6; i++) {
-          const ly = 28 + ((i * 31) % 130);
-          const len = 36 + speedNorm * 58;
-          const lx = WORLD_WIDTH - ((scrollDistRef.current * 1.7 + i * 190) % (WORLD_WIDTH + 160));
+        const lineCount = isFever ? 10 : 6;
+        for (let i = 0; i < lineCount; i++) {
+          const ly = 24 + ((i * 29) % 145);
+          const len = 38 + lineStrength * 68;
+          const lx = WORLD_WIDTH - ((scrollDistRef.current * 1.85 + i * 165) % (WORLD_WIDTH + 180));
+          ctx.strokeStyle = isFever
+            ? `rgba(253, 186, 116, ${(0.12 + lineStrength * 0.22).toFixed(2)})`
+            : `rgba(255, 232, 195, ${(0.08 + lineStrength * 0.16).toFixed(2)})`;
+          ctx.lineWidth = isFever ? 1.8 : 1.3;
           ctx.beginPath();
           ctx.moveTo(lx, ly);
           ctx.lineTo(lx + len, ly);
@@ -832,7 +1029,19 @@ export default function DinoLoadingGame() {
         ctx.restore();
       }
 
-      // 4. Desert track ground plane
+      // Milestone radial pulse wave across canyon
+      if (milestoneWaveRef.current > 0.02) {
+        const prog = 1 - milestoneWaveRef.current;
+        ctx.save();
+        ctx.strokeStyle = `rgba(253, 224, 71, ${(milestoneWaveRef.current * 0.55).toFixed(2)})`;
+        ctx.lineWidth = 4 * milestoneWaveRef.current;
+        ctx.beginPath();
+        ctx.arc(WORLD_WIDTH * 0.5, GROUND_Y * 0.55, 40 + prog * 460, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 3. Desert track ground plane
       const groundGrad = ctx.createLinearGradient(0, GROUND_Y - 2, 0, WORLD_HEIGHT);
       groundGrad.addColorStop(0, "#1c2233");
       groundGrad.addColorStop(0.28, "#141926");
@@ -840,70 +1049,109 @@ export default function DinoLoadingGame() {
       ctx.fillStyle = groundGrad;
       ctx.fillRect(0, GROUND_Y - 2, WORLD_WIDTH, WORLD_HEIGHT - GROUND_Y + 2);
 
-      // Crisp warm horizon highlight edge
+      // Glowing horizon strip (pulses brighter during Fever!)
       const rimGrad = ctx.createLinearGradient(0, 0, WORLD_WIDTH, 0);
-      rimGrad.addColorStop(0, "rgba(245, 158, 11, 0.35)");
-      rimGrad.addColorStop(0.5, "rgba(251, 146, 60, 0.72)");
-      rimGrad.addColorStop(1, "rgba(45, 212, 191, 0.4)");
+      if (isFever) {
+        rimGrad.addColorStop(0, "rgba(251, 191, 36, 0.7)");
+        rimGrad.addColorStop(0.5, "rgba(244, 63, 94, 0.92)");
+        rimGrad.addColorStop(1, "rgba(45, 212, 191, 0.75)");
+      } else {
+        rimGrad.addColorStop(0, "rgba(245, 158, 11, 0.38)");
+        rimGrad.addColorStop(0.5, "rgba(251, 146, 60, 0.75)");
+        rimGrad.addColorStop(1, "rgba(45, 212, 191, 0.45)");
+      }
       ctx.fillStyle = rimGrad;
-      ctx.fillRect(0, GROUND_Y - 2, WORLD_WIDTH, 2.5);
+      ctx.fillRect(0, GROUND_Y - 2, WORLD_WIDTH, isFever ? 3.2 : 2.5);
 
-      // Scrolling ground pebbles, hash marks & lane texture
       const trackOffset = scrollDistRef.current % 64;
       ctx.fillStyle = "rgba(148, 163, 184, 0.16)";
       for (let x = -64; x < WORLD_WIDTH + 64; x += 64) {
         const dx = x - trackOffset;
         ctx.fillRect(dx, GROUND_Y + 9, 24, 2);
         ctx.fillRect(dx + 38, GROUND_Y + 18, 10, 2);
-        ctx.fillRect(dx + 14, GROUND_Y + 28, 5, 1.5);
       }
 
-      // 5. Collectibles (Nano Banana golden hex coins)
+      // 4. Golden Hex Coins (3D fake-spin + glint glow)
       for (const c of coinItemsRef.current) {
         if (c.collected) continue;
-        const cy = c.y;
-        const bobScale = 0.85 + 0.15 * Math.sin(t * 7 + c.phase);
-        const pulse = 0.28 + 0.16 * Math.sin(t * 6 + c.phase);
+        const spin = Math.cos(t * 5.8 + c.phase);
+        const absSpin = Math.max(0.24, Math.abs(spin));
+        const pulse = 0.32 + 0.18 * Math.sin(t * 7 + c.phase);
 
-        // Warm glint halo
-        const glow = ctx.createRadialGradient(c.x, cy, 2, c.x, cy, c.size * 0.9);
+        const glow = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, c.size * 0.95);
         glow.addColorStop(0, `rgba(251, 191, 36, ${pulse.toFixed(2)})`);
         glow.addColorStop(1, "rgba(251, 191, 36, 0)");
         ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(c.x, cy, c.size * 0.9, 0, Math.PI * 2);
+        ctx.arc(c.x, c.y, c.size * 0.95, 0, Math.PI * 2);
         ctx.fill();
 
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.scale(absSpin, 1);
         if (sprites?.coin.complete && sprites.coin.naturalWidth > 0) {
-          const cwDraw = c.size * bobScale;
-          const chDraw = c.size * 1.12;
-          ctx.drawImage(sprites.coin, c.x - cwDraw / 2, cy - chDraw / 2, cwDraw, chDraw);
+          ctx.drawImage(sprites.coin, -c.size / 2, -(c.size * 1.12) / 2, c.size, c.size * 1.12);
         } else {
           ctx.fillStyle = "#FBBF24";
           ctx.beginPath();
-          ctx.arc(c.x, cy, c.size * 0.42, 0, Math.PI * 2);
+          ctx.arc(0, 0, c.size * 0.42, 0, Math.PI * 2);
           ctx.fill();
+        }
+        ctx.restore();
+
+        // Crisp periodic star glint on coin rim
+        const glint = Math.sin(t * 6.5 + c.phase * 1.7);
+        if (glint > 0.72) {
+          ctx.fillStyle = "#FEF9C3";
+          drawFourPointStar(ctx, c.x + 6, c.y - 8, 5 * (glint - 0.55) * 2.2, t * 5);
         }
       }
 
-      // 6. Obstacles (Nano Banana crystal cactus & flapping pterodactyl)
+      // 5. Obstacles + pterodactyl off-screen warning indicators
       for (const obs of obstaclesRef.current) {
-        // Ground contact shadow
         if (obs.type === "ptero") {
+          // Off-screen pulsing danger alert pill!
+          if (obs.x > WORLD_WIDTH - 4) {
+            const pulse = 0.55 + 0.45 * Math.sin(t * 18);
+            const wy = Math.max(26, Math.min(GROUND_Y - 26, obs.y + obs.height / 2));
+            ctx.save();
+            ctx.globalAlpha = pulse;
+            ctx.fillStyle = "rgba(244, 63, 94, 0.2)";
+            ctx.strokeStyle = "#FB7185";
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.roundRect(WORLD_WIDTH - 34, wy - 12, 24, 24, 6);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#FFE4E6";
+            ctx.font = '800 13px "Inter", system-ui, sans-serif';
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("!", WORLD_WIDTH - 22, wy + 0.5);
+            ctx.restore();
+            continue;
+          }
+
           const heightFactor = Math.max(0.25, 1 - (GROUND_Y - (obs.y + obs.height)) / 180);
           ctx.fillStyle = `rgba(0, 0, 0, ${(0.28 * heightFactor).toFixed(2)})`;
           ctx.beginPath();
           ctx.ellipse(obs.x + obs.width / 2, GROUND_Y + 3, obs.width * 0.34 * heightFactor, 4, 0, 0, Math.PI * 2);
           ctx.fill();
 
-          // Dynamic wing-flap squash & tilt
-          const flap = Math.sin(t * 14 + obs.phase);
-          const wy = 1 + flap * 0.14;
-          const tilt = flap * 0.08;
+          // Wing-tip wind streak behind pterodactyl
+          ctx.strokeStyle = "rgba(251, 146, 60, 0.28)";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(obs.x + obs.width - 6, obs.y + 14);
+          ctx.lineTo(obs.x + obs.width + 24, obs.y + 14 + Math.sin(t * 14 + obs.phase) * 5);
+          ctx.stroke();
+
+          const flap = Math.sin(t * 14.5 + obs.phase);
+          const pitch = Math.cos(t * 4.5 + obs.phase) * 0.12;
           ctx.save();
           ctx.translate(obs.x + obs.width / 2, obs.y + obs.height / 2);
-          ctx.rotate(tilt);
-          ctx.scale(1, wy);
+          ctx.rotate(pitch + flap * 0.05);
+          ctx.scale(1, 1 + flap * 0.15);
           if (sprites?.ptero.complete && sprites.ptero.naturalWidth > 0) {
             ctx.drawImage(sprites.ptero, -obs.width / 2, -obs.height / 2, obs.width, obs.height);
           } else {
@@ -912,7 +1160,24 @@ export default function DinoLoadingGame() {
           }
           ctx.restore();
         } else {
-          ctx.fillStyle = "rgba(0, 0, 0, 0.36)";
+          // Subtle crimson-amber crystal shimmer glow under cactus
+          const cPulse = 0.14 + 0.1 * Math.sin(t * 4.2 + obs.id);
+          const cg = ctx.createRadialGradient(
+            obs.x + obs.width / 2,
+            obs.y + obs.height * 0.45,
+            2,
+            obs.x + obs.width / 2,
+            obs.y + obs.height * 0.45,
+            obs.width * 0.85,
+          );
+          cg.addColorStop(0, `rgba(244, 63, 94, ${cPulse.toFixed(2)})`);
+          cg.addColorStop(1, "rgba(244, 63, 94, 0)");
+          ctx.fillStyle = cg;
+          ctx.beginPath();
+          ctx.arc(obs.x + obs.width / 2, obs.y + obs.height * 0.45, obs.width * 0.85, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
           ctx.beginPath();
           ctx.ellipse(obs.x + obs.width / 2, GROUND_Y + 2, obs.width * 0.42, 4.5, 0, 0, Math.PI * 2);
           ctx.fill();
@@ -926,117 +1191,212 @@ export default function DinoLoadingGame() {
         }
       }
 
-      // 7. Dino shadow + sprite with squash/stretch, bounce, crouch & jet flash
+      // 6. Dino afterimage ghost trail (boost / slam / fever!)
+      for (const g of ghostsRef.current) {
+        if (!sprites?.dino.complete || sprites.dino.naturalWidth === 0) continue;
+        ctx.save();
+        ctx.globalAlpha = g.alpha * 0.42;
+        ctx.translate(g.x + g.w * 0.48, g.y + g.h);
+        ctx.rotate(g.tilt);
+        ctx.scale(g.sx, g.sy);
+        ctx.filter = g.tint;
+        ctx.drawImage(sprites.dino, -g.w * 0.48, -g.h, g.w, g.h);
+        ctx.restore();
+      }
+
+      // 7. Dino contact shadow, flowing scarf ribbon, aura & sprite
       const dinoBox = getDinoBox();
-      const shadowScale = Math.max(0.32, 1 - dinoYRef.current / 185);
-      ctx.fillStyle = `rgba(0, 0, 0, ${(0.42 * shadowScale).toFixed(2)})`;
+      const shadowScale = Math.max(0.28, 1 - (dinoYRef.current + crashYRef.current) / 185);
+      ctx.fillStyle = `rgba(0, 0, 0, ${(0.44 * shadowScale).toFixed(2)})`;
       ctx.beginPath();
-      ctx.ellipse(
-        dinoBox.drawX + dinoBox.drawW * 0.46,
-        GROUND_Y + 2,
-        29 * shadowScale,
-        5 * shadowScale,
-        0,
-        0,
-        Math.PI * 2,
-      );
+      ctx.ellipse(dinoBox.drawX + dinoBox.drawW * 0.46, GROUND_Y + 2, 30 * shadowScale, 5 * shadowScale, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Dynamic jet-boost aura underneath feet
-      if (boostFlashRef.current > 0.05) {
-        const alpha = boostFlashRef.current;
-        const jetGrad = ctx.createRadialGradient(
-          dinoBox.drawX + dinoBox.drawW * 0.44,
-          dinoBox.drawY + dinoBox.drawH,
-          2,
-          dinoBox.drawX + dinoBox.drawW * 0.44,
-          dinoBox.drawY + dinoBox.drawH + 10,
-          28,
-        );
-        jetGrad.addColorStop(0, `rgba(254, 240, 138, ${alpha.toFixed(2)})`);
-        jetGrad.addColorStop(0.5, `rgba(249, 115, 22, ${(alpha * 0.65).toFixed(2)})`);
-        jetGrad.addColorStop(1, "rgba(249, 115, 22, 0)");
-        ctx.fillStyle = jetGrad;
+      // Dynamic scarf trail ribbon behind Dino
+      if (!gameOverRef.current) {
+        drawScarf(isFever);
+      }
+
+      // Fever or boost-recharge aura
+      if (isFever || boostRechargeFlashRef.current > 0.04) {
+        const cx = dinoBox.drawX + dinoBox.drawW * 0.48;
+        const cy = dinoBox.drawY + dinoBox.drawH * 0.55;
+        const auraR = 40 + Math.sin(t * 14) * 4;
+        const ag = ctx.createRadialGradient(cx, cy, 8, cx, cy, auraR);
+        if (boostRechargeFlashRef.current > 0.04) {
+          ag.addColorStop(0, `rgba(56, 189, 248, ${(boostRechargeFlashRef.current * 0.5).toFixed(2)})`);
+          ag.addColorStop(1, "rgba(56, 189, 248, 0)");
+        } else {
+          ag.addColorStop(0, "rgba(251, 146, 60, 0.28)");
+          ag.addColorStop(1, "rgba(251, 146, 60, 0)");
+        }
+        ctx.fillStyle = ag;
         ctx.beginPath();
-        ctx.arc(dinoBox.drawX + dinoBox.drawW * 0.44, dinoBox.drawY + dinoBox.drawH + 4, 28, 0, Math.PI * 2);
+        ctx.arc(cx, cy, auraR, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Running gait animation: subtle energetic bob & forward lean
+      // Animated jet-boost exhaust cone
+      if (boostFlashRef.current > 0.05) {
+        const alpha = boostFlashRef.current;
+        const fx = dinoBox.drawX + dinoBox.drawW * 0.44;
+        const fy = dinoBox.drawY + dinoBox.drawH;
+        const jetGrad = ctx.createRadialGradient(fx, fy + 4, 2, fx, fy + 10, 32);
+        jetGrad.addColorStop(0, `rgba(254, 240, 138, ${alpha.toFixed(2)})`);
+        jetGrad.addColorStop(0.5, `rgba(249, 115, 22, ${(alpha * 0.72).toFixed(2)})`);
+        jetGrad.addColorStop(1, "rgba(249, 115, 22, 0)");
+        ctx.fillStyle = jetGrad;
+        ctx.beginPath();
+        ctx.arc(fx, fy + 6, 32, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Speed-synced run cycle bob + dynamic shear lean
       const running = groundedRef.current && !gameOverRef.current;
-      const runBobY = running ? Math.abs(Math.sin(t * 16)) * -3.5 : 0;
-      const airTilt = groundedRef.current
-        ? duckingRef.current
-          ? 0.14
-          : Math.sin(t * 16) * 0.045
-        : Math.max(-0.24, Math.min(0.28, dinoVYRef.current / 1700));
+      const runFreq = 13 + (runSpeed - BASE_SPEED) * 0.018;
+      const runBobY = running ? Math.abs(Math.sin(t * runFreq)) * -4.2 : 0;
+      const shearX = running ? (duckingRef.current ? -0.18 : -0.05 - Math.sin(t * runFreq) * 0.035) : 0;
+      const airTilt = gameOverRef.current
+        ? crashSpinRef.current
+        : groundedRef.current
+          ? duckingRef.current
+            ? 0.14
+            : Math.sin(t * runFreq) * 0.05
+          : Math.max(-0.26, Math.min(0.32, dinoVYRef.current / 1600));
 
       ctx.save();
       ctx.translate(dinoBox.drawX + dinoBox.drawW * 0.48, dinoBox.drawY + dinoBox.drawH + runBobY);
-      ctx.rotate(gameOverRef.current ? -0.22 : airTilt);
+      ctx.rotate(airTilt);
+      ctx.transform(1, 0, shearX, 1, 0, 0);
       ctx.scale(squashXRef.current, squashYRef.current);
 
       if (sprites?.dino.complete && sprites.dino.naturalWidth > 0) {
-        ctx.drawImage(
-          sprites.dino,
-          -dinoBox.drawW * 0.48,
-          -dinoBox.drawH,
-          dinoBox.drawW,
-          dinoBox.drawH,
-        );
+        ctx.drawImage(sprites.dino, -dinoBox.drawW * 0.48, -dinoBox.drawH, dinoBox.drawW, dinoBox.drawH);
       } else {
         ctx.fillStyle = "#2dd4bf";
         ctx.fillRect(-dinoBox.drawW * 0.48, -dinoBox.drawH, dinoBox.drawW, dinoBox.drawH);
       }
       ctx.restore();
 
-      // 8. Particles
+      // Orbiting dizzy stars when knocked out!
+      if (gameOverRef.current && crashYRef.current < 4) {
+        for (let i = 0; i < 3; i++) {
+          const a = t * 5.2 + (i * Math.PI * 2) / 3;
+          const sx = dinoBox.drawX + 46 + Math.cos(a) * 18;
+          const sy = dinoBox.drawY - 4 + Math.sin(a) * 5;
+          ctx.fillStyle = i === 0 ? "#FDE047" : "#FDBA74";
+          drawFourPointStar(ctx, sx, sy, 4.5, a);
+        }
+      }
+
+      // 8. Particles (dots, shockwave rings, directional sparks, 4-point stars)
       for (const p of particlesRef.current) {
         const alpha = Math.max(0, p.life / p.maxLife);
-        if (p.ring) {
+        if (p.kind === "ring") {
+          ctx.save();
           ctx.strokeStyle = p.color;
           ctx.globalAlpha = alpha * 0.85;
-          ctx.lineWidth = 2.5;
+          ctx.lineWidth = 2.6 * alpha + 0.8;
           ctx.beginPath();
-          const radius = p.size + (1 - alpha) * 26;
-          ctx.ellipse(p.x, p.y, radius, radius * 0.42, 0, 0, Math.PI * 2);
+          const radius = p.size + (1 - alpha) * 28;
+          ctx.ellipse(p.x, p.y, radius, radius * 0.4, 0, 0, Math.PI * 2);
           ctx.stroke();
-          ctx.globalAlpha = 1;
+          ctx.restore();
+        } else if (p.kind === "spark") {
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = Math.max(1.4, p.size * 0.65);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.032, p.y - p.vy * 0.032);
+          ctx.stroke();
+          ctx.restore();
+        } else if (p.kind === "star") {
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = p.color;
+          drawFourPointStar(ctx, p.x, p.y, p.size * (0.45 + 0.55 * alpha), (p.angle || 0) + t * 5);
+          ctx.restore();
         } else {
           ctx.globalAlpha = alpha;
           ctx.fillStyle = p.color;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size * (0.4 + 0.6 * alpha), 0, Math.PI * 2);
+          ctx.arc(p.x, p.y, p.size * (0.35 + 0.65 * alpha), 0, Math.PI * 2);
           ctx.fill();
           ctx.globalAlpha = 1;
         }
       }
 
-      // 9. Floating callout texts
+      // 9. Foreground parallax silhouettes (4th layer depth at 1.32x speed)
+      const fgOffset = (scrollDistRef.current * 1.32) % 210;
+      ctx.fillStyle = "#080b12";
+      for (let x = -210; x < WORLD_WIDTH + 210; x += 210) {
+        const fx = x - fgOffset;
+        ctx.beginPath();
+        ctx.moveTo(fx, WORLD_HEIGHT);
+        ctx.lineTo(fx + 14, WORLD_HEIGHT - 11);
+        ctx.lineTo(fx + 29, WORLD_HEIGHT - 6);
+        ctx.lineTo(fx + 46, WORLD_HEIGHT - 13);
+        ctx.lineTo(fx + 62, WORLD_HEIGHT);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 10. Floating callouts with pop-in bounce
       for (const f of floatsRef.current) {
-        const alpha = Math.min(1, (f.life / f.maxLife) * 1.4);
+        const prog = 1 - f.life / f.maxLife;
+        const pop = prog < 0.16 ? 0.65 + (prog / 0.16) * 0.55 : 1.2 - Math.min(0.2, (prog - 0.16) * 0.4);
+        const alpha = Math.min(1, (f.life / f.maxLife) * 1.5);
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.font = `700 ${Math.round(13 * f.scale)}px "Inter", system-ui, sans-serif`;
+        ctx.font = `800 ${Math.round(13 * f.scale * pop)}px "Inter", system-ui, sans-serif`;
         ctx.textAlign = "center";
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = "rgba(15, 23, 42, 0.85)";
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = "rgba(11, 15, 24, 0.9)";
         ctx.strokeText(f.text, f.x, f.y);
         ctx.fillStyle = f.color;
         ctx.fillText(f.text, f.x, f.y);
         ctx.restore();
       }
 
-      // Subtle mid-air boost indicator badge on canvas corner when airborne
+      // 11. Subtle fever vignette & airborne boost pill
+      if (isFever) {
+        const vig = ctx.createRadialGradient(
+          WORLD_WIDTH / 2,
+          WORLD_HEIGHT / 2,
+          WORLD_WIDTH * 0.34,
+          WORLD_WIDTH / 2,
+          WORLD_HEIGHT / 2,
+          WORLD_WIDTH * 0.62,
+        );
+        vig.addColorStop(0, "rgba(251, 146, 60, 0)");
+        vig.addColorStop(1, "rgba(249, 115, 22, 0.18)");
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+      }
+
       if (!groundedRef.current && airBoostsRef.current > 0 && !gameOverRef.current) {
-        ctx.fillStyle = "rgba(15, 23, 42, 0.62)";
+        ctx.fillStyle = "rgba(11, 15, 24, 0.68)";
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.55)";
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.roundRect(14, 12, 86, 22, 11);
+        ctx.roundRect(14, 12, 88, 22, 11);
         ctx.fill();
-        ctx.fillStyle = "#FBBF24";
-        ctx.font = '600 10px "Inter", system-ui, sans-serif';
+        ctx.stroke();
+        ctx.fillStyle = "#FDE68A";
+        ctx.font = '700 10px "Inter", system-ui, sans-serif';
         ctx.textAlign = "center";
-        ctx.fillText("BOOST READY", 57, 26.5);
+        ctx.fillText("BOOST READY", 58, 26.5);
+      }
+
+      // 12. Brief screen flash overlay on boost / slam / milestone / crash
+      if (flashAlphaRef.current > 0.01) {
+        ctx.fillStyle = flashColorRef.current;
+        ctx.globalAlpha = flashAlphaRef.current;
+        ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+        ctx.globalAlpha = 1;
       }
 
       ctx.restore();
@@ -1044,13 +1404,15 @@ export default function DinoLoadingGame() {
 
     const tick = (timestamp: number) => {
       if (!lastTimeRef.current) lastTimeRef.current = timestamp;
-      const rawDelta = (timestamp - lastTimeRef.current) / 1000;
+      const delta = Math.min((timestamp - lastTimeRef.current) / 1000, 0.045);
       lastTimeRef.current = timestamp;
-      const delta = Math.min(rawDelta, 0.045);
 
-      // Decay camera shake & flash regardless of hitstop
+      elapsedRef.current += delta;
       shakeRef.current = Math.max(0, shakeRef.current - delta * 28);
-      boostFlashRef.current = Math.max(0, boostFlashRef.current - delta * 3.6);
+      boostFlashRef.current = Math.max(0, boostFlashRef.current - delta * 3.5);
+      boostRechargeFlashRef.current = Math.max(0, boostRechargeFlashRef.current - delta * 2.8);
+      flashAlphaRef.current = Math.max(0, flashAlphaRef.current - delta * 3.8);
+      milestoneWaveRef.current = Math.max(0, milestoneWaveRef.current - delta * 1.4);
 
       if (hitstopRef.current > 0) {
         hitstopRef.current -= delta;
@@ -1059,30 +1421,54 @@ export default function DinoLoadingGame() {
         return;
       }
 
-      const speedRamp = Math.min(MAX_SPEED - BASE_SPEED, scoreRef.current * 0.42);
+      const speedRamp = Math.min(MAX_SPEED - BASE_SPEED, scoreRef.current * 0.44);
       const runSpeed = BASE_SPEED + speedRamp;
 
-      if (!gameOverRef.current) {
-        elapsedRef.current += delta;
-        scrollDistRef.current += runSpeed * delta;
+      // Ambient shooting stars keep moving even during Game Over
+      starTimerRef.current -= delta;
+      if (starTimerRef.current <= 0) {
+        starTimerRef.current = 2.6 + Math.random() * 3.4;
+        starsRef.current.push({
+          x: 240 + Math.random() * (WORLD_WIDTH - 260),
+          y: 8 + Math.random() * 44,
+          vx: -(240 + Math.random() * 140),
+          vy: 68 + Math.random() * 52,
+          len: 52 + Math.random() * 48,
+          life: 0.72 + Math.random() * 0.3,
+          maxLife: 1.02,
+        });
+      }
+      for (const st of starsRef.current) {
+        st.life -= delta;
+        st.x += st.vx * delta;
+        st.y += st.vy * delta;
+      }
+      starsRef.current = starsRef.current.filter((st) => st.life > 0);
 
-        // Smooth squash-and-stretch spring return
+      // Ambient canyon embers
+      for (const em of embersRef.current) {
+        em.x -= (em.speed + (gameOverRef.current ? 0 : runSpeed * 0.08)) * delta;
+        em.y += (em.driftY + Math.sin(elapsedRef.current * 2 + em.phase) * 8) * delta;
+        if (em.x < -8) {
+          em.x = WORLD_WIDTH + 8;
+          em.y = 26 + Math.random() * (GROUND_Y - 34);
+        }
+      }
+
+      if (!gameOverRef.current) {
+        scrollDistRef.current += runSpeed * delta;
         squashXRef.current += (1 - squashXRef.current) * Math.min(1, delta * 14);
         squashYRef.current += (1 - squashYRef.current) * Math.min(1, delta * 14);
 
-        // Coyote & jump buffer timers
-        if (groundedRef.current) {
-          coyoteTimerRef.current = COYOTE_TIME;
-        } else {
-          coyoteTimerRef.current = Math.max(0, coyoteTimerRef.current - delta);
-        }
+        if (groundedRef.current) coyoteTimerRef.current = COYOTE_TIME;
+        else coyoteTimerRef.current = Math.max(0, coyoteTimerRef.current - delta);
         jumpBufferTimerRef.current = Math.max(0, jumpBufferTimerRef.current - delta);
 
-        // Combo decay timer
         if (comboRef.current > 1) {
           comboTimerRef.current -= delta;
           if (comboTimerRef.current <= 0) {
             comboRef.current = 1;
+            comboTimerRef.current = 0;
           }
         }
 
@@ -1099,52 +1485,101 @@ export default function DinoLoadingGame() {
             groundedRef.current = true;
             airBoostsRef.current = 1;
 
-            if (fastFallingRef.current || impactSpeed > 650) {
-              squashXRef.current = 1.28;
-              squashYRef.current = 0.72;
-              shakeRef.current = Math.max(shakeRef.current, fastFallingRef.current ? 4.5 : 2.2);
+            if (fastFallingRef.current || impactSpeed > 640) {
+              squashXRef.current = 1.32;
+              squashYRef.current = 0.68;
+              shakeRef.current = Math.max(shakeRef.current, fastFallingRef.current ? 5.8 : 2.6);
+              if (fastFallingRef.current) {
+                triggerFlash("#38BDF8", 0.14);
+                spawnRing(DINO_X + 38, GROUND_Y, 14, "#38BDF8", 0.36);
+                sfx.slam();
+              }
               spawnBurst(
                 DINO_X + 38,
                 GROUND_Y - 1,
-                fastFallingRef.current ? 12 : 7,
-                "#CBD5E1",
-                55,
-                190,
+                fastFallingRef.current ? 15 : 8,
+                fastFallingRef.current ? "#FDE68A" : "#CBD5E1",
+                60,
+                220,
                 2.5,
-                5,
+                5.2,
                 320,
                 Math.PI * 0.9,
                 -Math.PI / 2,
+                "spark",
               );
-              if (fastFallingRef.current) sfx.slam();
             } else {
               squashXRef.current = 1.15;
-              squashYRef.current = 0.86;
+              squashYRef.current = 0.85;
             }
             fastFallingRef.current = false;
-
-            // Execute buffered jump on the exact landing frame
-            if (jumpBufferTimerRef.current > 0) {
-              executeGroundJump();
-            }
+            if (jumpBufferTimerRef.current > 0) executeGroundJump();
           }
         }
 
-        // Running dust trail
+        // Dynamic flowing scarf simulation anchored to Dino's neck
+        const dinoBox = getDinoBox();
+        const anchorX = dinoBox.drawX + (duckingRef.current && groundedRef.current ? 50 : 42);
+        const anchorY = dinoBox.drawY + (duckingRef.current && groundedRef.current ? 15 : 22);
+        const scarf = scarfRef.current;
+        scarf[0].x = anchorX;
+        scarf[0].y = anchorY;
+        for (let i = 1; i < scarf.length; i++) {
+          const prev = scarf[i - 1];
+          const cur = scarf[i];
+          const targetX = prev.x - (7.5 + runSpeed * 0.004);
+          const wave = Math.sin(elapsedRef.current * 18 - i * 0.9) * (2.6 + i * 0.55);
+          const velDrag = groundedRef.current ? 0 : Math.max(-6, Math.min(7, dinoVYRef.current * 0.01));
+          const targetY = prev.y + wave + velDrag;
+          cur.x += (targetX - cur.x) * Math.min(1, delta * 26);
+          cur.y += (targetY - cur.y) * Math.min(1, delta * 18);
+        }
+
+        // Afterimage ghost spawning on air-boost, fast-fall slam, or Fever mode
+        const wantGhosts =
+          boostFlashRef.current > 0.25 ||
+          fastFallingRef.current ||
+          (comboRef.current >= 3 && !groundedRef.current) ||
+          runSpeed > 520;
+        if (wantGhosts) {
+          ghostTimerRef.current -= delta;
+          if (ghostTimerRef.current <= 0) {
+            ghostTimerRef.current = fastFallingRef.current ? 0.025 : 0.042;
+            const airTilt = groundedRef.current ? 0.04 : Math.max(-0.26, Math.min(0.32, dinoVYRef.current / 1600));
+            ghostsRef.current.push({
+              x: dinoBox.drawX,
+              y: dinoBox.drawY,
+              w: dinoBox.drawW,
+              h: dinoBox.drawH,
+              tilt: airTilt,
+              sx: squashXRef.current,
+              sy: squashYRef.current,
+              alpha: 0.95,
+              tint: fastFallingRef.current
+                ? "hue-rotate(155deg) brightness(1.3)"
+                : comboRef.current >= 3
+                  ? "sepia(1) saturate(3) hue-rotate(-15deg)"
+                  : "brightness(1.25)",
+            });
+          }
+        }
+
+        // Running dust & slide friction sparks
         if (groundedRef.current) {
           dustTimerRef.current -= delta;
           if (dustTimerRef.current <= 0) {
-            dustTimerRef.current = duckingRef.current ? 0.04 : 0.095;
+            dustTimerRef.current = duckingRef.current ? 0.03 : 0.085;
             particlesRef.current.push({
               x: DINO_X + 18 + Math.random() * 14,
               y: GROUND_Y - 2,
-              vx: -runSpeed * 0.25 - Math.random() * 35,
-              vy: -18 - Math.random() * 28,
-              life: 0.28 + Math.random() * 0.14,
-              maxLife: 0.42,
-              size: duckingRef.current ? 3.5 : 2.6,
-              color: duckingRef.current ? "#FDBA74" : "rgba(226, 232, 240, 0.75)",
-              gravity: 110,
+              vx: -runSpeed * 0.28 - Math.random() * 45,
+              vy: duckingRef.current ? -28 - Math.random() * 55 : -16 - Math.random() * 28,
+              life: 0.26 + Math.random() * 0.14,
+              maxLife: 0.4,
+              size: duckingRef.current ? 3.4 : 2.5,
+              color: duckingRef.current ? "#FDBA74" : "rgba(226, 232, 240, 0.72)",
+              gravity: 130,
+              kind: duckingRef.current ? "spark" : "dot",
             });
           }
         }
@@ -1153,55 +1588,77 @@ export default function DinoLoadingGame() {
         for (const obs of obstaclesRef.current) {
           obs.x -= runSpeed * delta;
           if (obs.type === "ptero") {
-            obs.y = obs.baseY + Math.sin(elapsedRef.current * 4.5 + obs.phase) * 7;
+            obs.y = obs.baseY + Math.sin(elapsedRef.current * 4.5 + obs.phase) * 7.5;
+          } else if (Math.random() < delta * 2.4) {
+            // Subtle rising crimson energy sparks off crystal cacti
+            particlesRef.current.push({
+              x: obs.x + 8 + Math.random() * (obs.width - 16),
+              y: obs.y + 6 + Math.random() * 14,
+              vx: -runSpeed * 0.15,
+              vy: -32 - Math.random() * 34,
+              life: 0.45,
+              maxLife: 0.45,
+              size: 1.8,
+              color: Math.random() < 0.5 ? "#FB7185" : "#FDBA74",
+              gravity: -15,
+              kind: "dot",
+            });
           }
         }
-        obstaclesRef.current = obstaclesRef.current.filter((o) => o.x + o.width > -30);
+        obstaclesRef.current = obstaclesRef.current.filter((o) => o.x + o.width > -40);
 
         spawnTimerRef.current -= delta;
-        if (spawnTimerRef.current <= 0) {
-          spawnObstacle(runSpeed);
-        }
+        if (spawnTimerRef.current <= 0) spawnObstacle(runSpeed);
 
-        // Move & spawn standalone coins
+        // Move coins + magnetic attraction curve when nearby!
+        const dcx = (dinoBox.left + dinoBox.right) / 2;
+        const dcy = (dinoBox.top + dinoBox.bottom) / 2;
         for (const c of coinItemsRef.current) {
           c.x -= runSpeed * delta;
-          c.y = c.baseY + Math.sin(elapsedRef.current * 5 + c.phase) * 5;
+          c.baseY += 0;
+          const distX = dcx - c.x;
+          const distY = dcy - c.y;
+          const dist = Math.hypot(distX, distY);
+          if (dist < MAGNET_RADIUS && dist > 1) {
+            const pull = (1 - dist / MAGNET_RADIUS) * 440;
+            c.x += (distX / dist) * pull * delta;
+            c.y += (distY / dist) * pull * delta;
+          } else {
+            c.y = c.baseY + Math.sin(elapsedRef.current * 5 + c.phase) * 5;
+          }
         }
         coinItemsRef.current = coinItemsRef.current.filter((c) => !c.collected && c.x > -30);
 
         coinTimerRef.current -= delta;
         if (coinTimerRef.current <= 0) {
           const r = Math.random();
-          spawnCoins(r < 0.4 ? "single" : r < 0.75 ? "high" : "low", WORLD_WIDTH + 60);
-          coinTimerRef.current = 2.6 + Math.random() * 2.2;
+          spawnCoins(r < 0.36 ? "single" : r < 0.72 ? "high" : "low", WORLD_WIDTH + 60);
+          coinTimerRef.current = 2.4 + Math.random() * 2.1;
         }
-
-        // Collision detection
-        const dino = getDinoBox();
 
         // Collect coins
         for (const c of coinItemsRef.current) {
           if (c.collected) continue;
-          const dx = c.x - (dino.left + dino.right) / 2;
-          const dy = c.y - (dino.top + dino.bottom) / 2;
-          const r = c.size * 0.72 + 20;
+          const dx = c.x - dcx;
+          const dy = c.y - dcy;
+          const r = c.size * 0.72 + 22;
           if (dx * dx + dy * dy <= r * r) {
             c.collected = true;
             coinsRef.current += 1;
             const bonus = 10 * comboRef.current;
             scoreRef.current += bonus;
-            comboTimerRef.current = 3.2;
+            comboTimerRef.current = COMBO_DURATION;
+            spawnRing(c.x, c.y, 6, "#FDE047", 0.3);
+            spawnBurst(c.x, c.y, 6, "#FEF08A", 55, 175, 3.8, 6.2, 140, Math.PI * 2, 0, "star");
+            spawnBurst(c.x, c.y, 8, "#FBBF24", 45, 165, 2, 4, 190, Math.PI * 2, 0, "spark");
 
-            // Bonus: grabbing a coin mid-air refreshes your jet-boost!
-            const refreshedBoost = !groundedRef.current && airBoostsRef.current === 0;
-            if (refreshedBoost) {
+            if (!groundedRef.current && airBoostsRef.current === 0) {
               airBoostsRef.current = 1;
-              spawnFloat(c.x, c.y - 16, "BOOST!", "#38BDF8", 1.05);
+              boostRechargeFlashRef.current = 1;
+              spawnFloat(c.x, c.y - 16, "BOOST!", "#38BDF8", 1.1);
             } else {
-              spawnFloat(c.x, c.y - 10, `+${bonus}`, "#FDE047", 0.96);
+              spawnFloat(c.x, c.y - 10, `+${bonus}`, "#FDE047", 0.98);
             }
-            spawnBurst(c.x, c.y, 9, "#FBBF24", 45, 165, 2, 4, 180);
             sfx.coin(comboRef.current);
           }
         }
@@ -1216,33 +1673,31 @@ export default function DinoLoadingGame() {
           const oTop = obs.y + insetTop;
           const oBottom = obs.y + obs.height - 4;
 
-          if (dino.left < oRight && dino.right > oLeft && dino.top < oBottom && dino.bottom > oTop) {
+          if (dinoBox.left < oRight && dinoBox.right > oLeft && dinoBox.top < oBottom && dinoBox.bottom > oTop) {
             crashed = true;
             break;
           }
 
-          if (!obs.scored && obs.x + obs.width < dino.left) {
+          if (!obs.scored && obs.x + obs.width < dinoBox.left) {
             obs.scored = true;
-            const passPts = 12 * comboRef.current;
-            scoreRef.current += passPts;
-
-            // Near-miss bonus if player cleared tightly overhead or ducked right underneath!
-            const verticalGap = Math.min(Math.abs(oTop - dino.bottom), Math.abs(dino.top - oBottom));
-            if (verticalGap < 28 && !obs.nearMissed) {
+            scoreRef.current += 12 * comboRef.current;
+            const verticalGap = Math.min(Math.abs(oTop - dinoBox.bottom), Math.abs(dinoBox.top - oBottom));
+            if (verticalGap < 30 && !obs.nearMissed) {
               obs.nearMissed = true;
               comboRef.current = Math.min(5, comboRef.current + 1);
               maxComboRef.current = Math.max(maxComboRef.current, comboRef.current);
-              comboTimerRef.current = 3.8;
+              comboTimerRef.current = COMBO_DURATION;
               const nmBonus = 20 * comboRef.current;
               scoreRef.current += nmBonus;
               spawnFloat(
-                DINO_X + 46,
-                dino.top - 12,
-                comboRef.current > 1 ? `CLOSE! x${comboRef.current}` : `CLOSE! +${nmBonus}`,
-                "#34D399",
-                1.08,
+                DINO_X + 48,
+                dinoBox.top - 12,
+                comboRef.current >= 3 ? `FEVER x${comboRef.current}!` : `CLOSE! x${comboRef.current}`,
+                comboRef.current >= 3 ? "#FB923C" : "#34D399",
+                comboRef.current >= 3 ? 1.18 : 1.08,
               );
-              spawnBurst(dino.left + 20, dino.bottom, 8, "#34D399", 40, 140, 2, 3.8, 120);
+              spawnRing(dinoBox.left + 20, dinoBox.bottom - 6, 8, "#34D399", 0.34);
+              spawnBurst(dinoBox.left + 20, dinoBox.bottom, 10, "#34D399", 55, 165, 2, 4, 140, Math.PI * 2, 0, "spark");
               sfx.nearMiss();
             }
           }
@@ -1250,10 +1705,13 @@ export default function DinoLoadingGame() {
 
         if (crashed) {
           gameOverRef.current = true;
-          hitstopRef.current = 0.065;
-          shakeRef.current = 11;
-          spawnBurst(dino.left + 22, (dino.top + dino.bottom) / 2, 22, "#F97316", 70, 260, 2.5, 6, 480);
-          spawnBurst(dino.left + 22, (dino.top + dino.bottom) / 2, 12, "#2DD4BF", 50, 200, 2.5, 5, 520);
+          hitstopRef.current = 0.075;
+          shakeRef.current = 13;
+          crashVYRef.current = 240; // Small comic bounce up on impact!
+          triggerFlash("#FB7185", 0.34);
+          spawnRing(dinoBox.left + 22, (dinoBox.top + dinoBox.bottom) / 2, 12, "#F97316", 0.45);
+          spawnBurst(dinoBox.left + 22, (dinoBox.top + dinoBox.bottom) / 2, 22, "#F97316", 85, 280, 2.5, 6, 480, Math.PI * 2, 0, "spark");
+          spawnBurst(dinoBox.left + 22, (dinoBox.top + dinoBox.bottom) / 2, 12, "#2DD4BF", 55, 210, 2.5, 5, 520, Math.PI * 2, 0, "dot");
           sfx.hit();
 
           const finalScore = Math.floor(scoreRef.current);
@@ -1266,29 +1724,42 @@ export default function DinoLoadingGame() {
           setGameOver(true);
           syncHud();
         } else {
-          // Smooth distance score
-          scoreRef.current += delta * (18 + (runSpeed - BASE_SPEED) * 0.035);
-
+          scoreRef.current += delta * (18 + (runSpeed - BASE_SPEED) * 0.036);
           const rounded = Math.floor(scoreRef.current);
           const milestone = Math.floor(rounded / 100);
           if (milestone > milestoneRef.current && milestone > 0) {
             milestoneRef.current = milestone;
-            spawnFloat(WORLD_WIDTH / 2, 56, `${milestone * 100}!`, "#FDE68A", 1.3);
+            milestoneWaveRef.current = 1;
+            triggerFlash("#FDE68A", 0.16);
+            spawnBurst(WORLD_WIDTH * 0.5, 60, 14, "#FDE047", 65, 210, 4, 7, 160, Math.PI * 2, 0, "star");
+            spawnFloat(WORLD_WIDTH / 2, 56, `${milestone * 100}!`, "#FDE68A", 1.35);
             sfx.milestone();
           }
 
           if (!beatBestRef.current && bestScoreRef.current > 0 && rounded > bestScoreRef.current) {
             beatBestRef.current = true;
-            spawnFloat(WORLD_WIDTH / 2, 82, "NEW BEST!", "#34D399", 1.15);
+            milestoneWaveRef.current = 1;
+            spawnFloat(WORLD_WIDTH / 2, 84, "NEW BEST!", "#34D399", 1.2);
           }
 
           hudSyncTimerRef.current += delta;
-          if (hudSyncTimerRef.current >= 0.09) {
+          if (hudSyncTimerRef.current >= 0.08) {
             hudSyncTimerRef.current = 0;
             syncHud();
           }
         }
+      } else {
+        // Dramatic bounce + tumble settle on crash
+        if (crashYRef.current > 0 || crashVYRef.current > 0) {
+          crashVYRef.current -= 1200 * delta;
+          crashYRef.current = Math.max(0, crashYRef.current + crashVYRef.current * delta);
+          crashSpinRef.current = Math.max(-0.42, crashSpinRef.current - delta * 2.2);
+        }
       }
+
+      // Fade afterimage ghosts
+      for (const g of ghostsRef.current) g.alpha -= delta * 3.8;
+      ghostsRef.current = ghostsRef.current.filter((g) => g.alpha > 0.03);
 
       // Update particles & floats
       for (const p of particlesRef.current) {
@@ -1311,7 +1782,6 @@ export default function DinoLoadingGame() {
     };
 
     rafRef.current = requestAnimationFrame(tick);
-
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       ro.disconnect();
@@ -1319,7 +1789,6 @@ export default function DinoLoadingGame() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Cleanup audio on final unmount only
   useEffect(() => {
     return () => {
       if (audioCtxRef.current && audioCtxRef.current.state !== "closed") {
@@ -1337,9 +1806,24 @@ export default function DinoLoadingGame() {
             Analysis in progress · Canyon Dino Run
           </p>
           {combo > 1 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[10px] font-bold text-emerald-400 tabular-nums">
-              {combo}x COMBO
-            </span>
+            <div className="inline-flex flex-col gap-0.5">
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums transition-transform ${
+                  fever
+                    ? "bg-orange-500/20 border border-orange-400/50 text-orange-300 animate-pulse"
+                    : "bg-emerald-500/15 border border-emerald-500/35 text-emerald-400"
+                }`}
+              >
+                {fever && <Flame className="h-3 w-3 fill-orange-400/40" />}
+                {combo}x {fever ? "FEVER" : "COMBO"}
+              </span>
+              <span className="block h-[2px] w-full overflow-hidden rounded-full bg-border/70">
+                <span
+                  className={`block h-full transition-all duration-100 ${fever ? "bg-orange-400" : "bg-emerald-400"}`}
+                  style={{ width: `${comboPct}%` }}
+                />
+              </span>
+            </div>
           )}
         </div>
 
@@ -1361,10 +1845,14 @@ export default function DinoLoadingGame() {
         </div>
       </div>
 
-      {/* Game viewport */}
+      {/* Game viewport with dynamic Fever glow */}
       <div
         ref={containerRef}
-        className="relative w-full overflow-hidden rounded-lg border border-border bg-[#141926] shadow-sm select-none"
+        className={`relative w-full overflow-hidden rounded-lg border bg-[#141926] select-none transition-all duration-300 ${
+          fever
+            ? "border-orange-400/70 shadow-[0_0_24px_-6px_rgba(251,146,60,0.45)]"
+            : "border-border shadow-sm"
+        }`}
       >
         <div
           role="button"
@@ -1385,8 +1873,8 @@ export default function DinoLoadingGame() {
         </div>
 
         {gameOver && (
-          <div className="absolute inset-0 bg-[#0b0f18]/72 backdrop-blur-[2px] flex items-center justify-center p-4">
-            <div className="rounded-xl border border-slate-700/90 bg-[#131826]/95 px-6 py-4 text-center shadow-2xl space-y-3 min-w-[230px]">
+          <div className="absolute inset-0 bg-[#0b0f18]/72 backdrop-blur-[2px] flex items-center justify-center p-4 animate-in fade-in duration-200">
+            <div className="rounded-xl border border-slate-700/90 bg-[#131826]/95 px-6 py-4 text-center shadow-2xl space-y-3 min-w-[238px] animate-in zoom-in-95 duration-200">
               <div className="space-y-0.5">
                 <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-rose-400">
                   {newBest ? "New High Score!" : "Game Over"}
@@ -1436,9 +1924,7 @@ export default function DinoLoadingGame() {
         </span>
         <span className="inline-flex items-center gap-1.5">
           {!gameOver && (
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${airBoostReady ? "bg-amber-400" : "bg-muted-foreground/40"}`}
-            />
+            <span className={`h-1.5 w-1.5 rounded-full ${airBoostReady ? "bg-amber-400" : "bg-muted-foreground/40"}`} />
           )}
           {gameOver
             ? "Press Space or click Play Again."
