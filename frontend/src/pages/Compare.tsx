@@ -531,27 +531,43 @@ const ComparePage = () => {
             {isRecommended ? (
               <div className="divide-y divide-border/70">
                 {(data?.innovation_blocks && data.innovation_blocks.length > 0
-                  ? data.innovation_blocks
+                  ? data.innovation_blocks.filter(
+                      (b): b is NonNullable<typeof b> =>
+                        Boolean(b) &&
+                        typeof b === "object" &&
+                        Boolean(b.original || b.upgrade || b.why_it_wins || b.benefit)
+                    )
                   : getInnovationBlocks(data?.original_policy || "", policy, metrics)
-                ).map((block, idx) => (
-                  <div
-                    key={`${idx}-${block.original.slice(0, 20)}`}
-                    className="py-3.5 first:pt-0 last:pb-0 space-y-1.5 text-xs"
-                  >
-                    <p className="text-muted-foreground leading-relaxed">
-                      <span className="font-semibold text-foreground">Issue:</span>{" "}
-                      {renderInnovationText(block.original)}
-                    </p>
-                    <p className="text-foreground leading-relaxed border-l-2 border-success pl-3">
-                      <span className="font-semibold">Fix:</span>{" "}
-                      {renderInnovationText(block.upgrade)}
-                    </p>
-                    <p className="text-accent leading-relaxed pl-3.5">
-                      <span className="font-semibold">Impact:</span>{" "}
-                      {renderInnovationText(block.why_it_wins || block.benefit)}
-                    </p>
-                  </div>
-                ))}
+                ).map((block, idx) => {
+                  const originalText = typeof block?.original === "string" ? block.original : "";
+                  const upgradeText = typeof block?.upgrade === "string" ? block.upgrade : "";
+                  const impactText =
+                    typeof block?.why_it_wins === "string" && block.why_it_wins.trim()
+                      ? block.why_it_wins
+                      : typeof block?.benefit === "string"
+                        ? block.benefit
+                        : "";
+
+                  return (
+                    <div
+                      key={`${idx}-${originalText.slice(0, 20)}`}
+                      className="py-3.5 first:pt-0 last:pb-0 space-y-1.5 text-xs"
+                    >
+                      <p className="text-muted-foreground leading-relaxed">
+                        <span className="font-semibold text-foreground">Issue:</span>{" "}
+                        {renderInnovationText(originalText || "Not specified")}
+                      </p>
+                      <p className="text-foreground leading-relaxed border-l-2 border-success pl-3">
+                        <span className="font-semibold">Fix:</span>{" "}
+                        {renderInnovationText(upgradeText || "Not specified")}
+                      </p>
+                      <p className="text-accent leading-relaxed pl-3.5">
+                        <span className="font-semibold">Impact:</span>{" "}
+                        {renderInnovationText(impactText || "Not specified")}
+                      </p>
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <div className="space-y-3">
@@ -764,7 +780,7 @@ const ComparePage = () => {
             </p>
             <ol className="divide-y divide-border/60 text-sm text-foreground leading-relaxed">
               {improvedPolicyPoints.map((point, index) => (
-                <li key={`${index}-${point.slice(0, 20)}`} className="flex gap-3 py-2.5 first:pt-0 last:pb-0">
+                <li key={`${index}-${String(point || "").slice(0, 20)}`} className="flex gap-3 py-2.5 first:pt-0 last:pb-0">
                   <span className="metric-value text-xs font-semibold text-success mt-0.5 shrink-0">
                     {String(index + 1).padStart(2, "0")}
                   </span>
@@ -782,7 +798,7 @@ const ComparePage = () => {
           </p>
           <ol className="divide-y divide-border/60 text-sm text-foreground leading-relaxed">
             {originalPolicyCons.map((item, index) => (
-              <li key={`${index}-${item.slice(0, 20)}`} className="flex gap-3 py-2.5 first:pt-0 last:pb-0">
+              <li key={`${index}-${String(item || "").slice(0, 20)}`} className="flex gap-3 py-2.5 first:pt-0 last:pb-0">
                 <span className="metric-value text-xs font-semibold text-destructive mt-0.5 shrink-0">
                   {String(index + 1).padStart(2, "0")}
                 </span>
