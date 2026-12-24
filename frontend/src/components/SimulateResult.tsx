@@ -159,14 +159,8 @@ function parseFinancialImpact(estimate: string | undefined): {
   return { type: "NEUTRAL", amount: estimate || "N/A" };
 }
 
-function ShimmerBar({ className = "" }: { className?: string }) {
-  return <div className={`card-shimmer rounded ${className}`} aria-hidden="true" />;
-}
-
 function LoadingReportCard({
-  icon: Icon,
   title,
-  subtitle,
   variant = "rows",
 }: {
   icon: React.ComponentType<{ className?: string }>;
@@ -174,123 +168,50 @@ function LoadingReportCard({
   subtitle?: string;
   variant?: "summary" | "kpis" | "rows" | "timeline" | "grid" | "options";
 }) {
+  // Clean Skeleton Screen Card with synchronized full-card shimmer (Dark & Light theme)
+  const mediaHeight =
+    variant === "summary" || variant === "options"
+      ? "h-20"
+      : variant === "grid"
+        ? "h-16"
+        : "h-24";
+
   return (
     <article
-      className="card-elevated flex flex-col overflow-hidden"
+      className="skeleton-card flex flex-col"
       aria-busy="true"
       aria-label={`${title} loading`}
     >
-      <header className="flex items-start justify-between gap-4 px-6 pt-5 pb-4">
-        <div className="flex items-start gap-3 min-w-0">
-          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground">
-            <Icon className="h-4 w-4" />
-          </span>
-          <div className="min-w-0">
-            <h3 className="text-[15px] font-semibold tracking-tight text-foreground leading-snug">
-              {title}
-            </h3>
-            {subtitle && (
-              <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
+      {/* Top soft rectangular block */}
+      <div className={`skeleton-media w-full ${mediaHeight}`} aria-hidden="true" />
+
+      {/* Calm grouped horizontal skeleton lines + bottom circle & meta lines */}
+      <div className="flex flex-1 flex-col justify-between gap-5 p-6">
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <div className="skeleton-block h-2.5 w-full rounded-sm" />
+            <div className="skeleton-block h-2.5 w-[92%] rounded-sm" />
+          </div>
+
+          <div className="space-y-2">
+            <div className="skeleton-block h-2.5 w-full rounded-sm" />
+            <div className="skeleton-block h-2.5 w-[86%] rounded-sm" />
+            {variant !== "summary" && variant !== "options" && (
+              <div className="skeleton-block h-2.5 w-[74%] rounded-sm" />
             )}
           </div>
+
+          <div className="skeleton-block h-2.5 w-full rounded-sm" />
         </div>
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-accent/30 bg-info-subtle px-2.5 py-0.5 text-[11px] font-medium text-accent">
-          <Loader2 className="h-3 w-3 animate-spin" />
-          Loading...
-        </span>
-      </header>
 
-      <div className="flex-1 px-6 pb-6 border-t border-border/70 pt-4">
-        {variant === "summary" && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.5fr_1fr]">
-            <div className="space-y-2.5">
-              <ShimmerBar className="h-4 w-full" />
-              <ShimmerBar className="h-4 w-11/12" />
-              <ShimmerBar className="h-4 w-3/4" />
-            </div>
-            <div className="space-y-3 border-t border-border/70 pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
-              <ShimmerBar className="h-7 w-4/5" />
-              <ShimmerBar className="h-7 w-3/4" />
-              <ShimmerBar className="h-7 w-2/3" />
-            </div>
+        {/* Bottom circular avatar/icon placeholder + 2 short meta bars */}
+        <div className="flex items-center gap-3 pt-1">
+          <div className="skeleton-block h-9 w-9 shrink-0 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <div className="skeleton-block h-2.5 w-32 rounded-sm" />
+            <div className="skeleton-block h-2.5 w-24 rounded-sm" />
           </div>
-        )}
-
-        {variant === "kpis" && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <ShimmerBar className="h-14 w-full rounded-lg" />
-              <ShimmerBar className="h-14 w-full rounded-lg" />
-            </div>
-            <div className="space-y-2.5">
-              <ShimmerBar className="h-3.5 w-full" />
-              <ShimmerBar className="h-3.5 w-5/6" />
-              <ShimmerBar className="h-3.5 w-4/5" />
-              <ShimmerBar className="h-3.5 w-3/4" />
-            </div>
-          </div>
-        )}
-
-        {variant === "timeline" && (
-          <div className="space-y-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="flex items-start gap-3">
-                <ShimmerBar className="h-3 w-3 mt-1 rounded-full shrink-0" />
-                <div className="flex-1 space-y-1.5">
-                  <div className="flex justify-between gap-4">
-                    <ShimmerBar className="h-3.5 w-16" />
-                    <ShimmerBar className="h-3.5 w-24" />
-                  </div>
-                  <ShimmerBar className="h-3 w-11/12" />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {variant === "grid" && (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="space-y-2">
-                <ShimmerBar className="h-3 w-20" />
-                <ShimmerBar className="h-4 w-full" />
-                <ShimmerBar className="h-3.5 w-4/5" />
-              </div>
-            ))}
-          </div>
-        )}
-
-        {variant === "options" && (
-          <div className="space-y-5">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="space-y-2 border-l-2 border-border pl-4">
-                  <ShimmerBar className="h-3 w-16" />
-                  <ShimmerBar className="h-3.5 w-full" />
-                  <ShimmerBar className="h-3.5 w-4/5" />
-                </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 border-t border-border/70 pt-4">
-              <ShimmerBar className="h-10 w-full" />
-              <ShimmerBar className="h-10 w-full" />
-            </div>
-          </div>
-        )}
-
-        {variant === "rows" && (
-          <div className="space-y-3.5">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="space-y-1.5">
-                <div className="flex justify-between gap-4">
-                  <ShimmerBar className="h-4 w-1/3" />
-                  <ShimmerBar className="h-4 w-20 rounded-full" />
-                </div>
-                <ShimmerBar className="h-3 w-5/6" />
-              </div>
-            ))}
-          </div>
-        )}
+        </div>
       </div>
     </article>
   );
